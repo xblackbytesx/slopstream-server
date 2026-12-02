@@ -2,7 +2,10 @@
 //! that has Slopstream open, then works as its remote. The server relays;
 //! nothing here plays or stores anything but a guest's progress.
 //!
-//! Receivers (TVs) long-poll `POST /api/v1/remote/receive` for commands and
+//! Which devices are players (receivers) is a role per device, set on the
+//! device (`PUT /api/v1/device`) or on the website, and synced both ways.
+//!
+//! Receivers (players) long-poll `POST /api/v1/remote/receive` for commands and
 //! report what they play to `POST /api/v1/remote/state`. Senders list
 //! `GET /api/v1/remote/targets`, send `POST /api/v1/remote/{target}/play`,
 //! steer with `.../control` and follow `GET .../status?since=N`.
@@ -203,7 +206,8 @@ pub struct NowPlaying {
     pub guest: bool,
 }
 
-/// A TV this person may play on: their own, or one its owner shares.
+/// A player this person may play on: their own, or one its owner shares.
+/// Every registered player is listed, open or not ([`Target::online`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Target {
@@ -213,6 +217,49 @@ pub struct Target {
     pub own: bool,
     pub services: Vec<String>,
     pub now_playing: Option<NowPlaying>,
+    /// Slopstream is open on it now, so it takes a video. Servers before
+    /// players listed only open ones, hence the default.
+    #[serde(default = "yes")]
+    pub online: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// `GET /api/v1/device` and the answer to `PUT`: this device as the server
+/// knows it. `player` is null until someone decided (the app then sends its
+/// default: players for TVs, not for phones).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceInfo {
+    pub id: String,
+    pub name: String,
+    pub player: Option<bool>,
+    /// Everyone in the house may play on it (when it is a player).
+    pub shared: bool,
+}
+
+/// `PUT /api/v1/device`: what to change; a missing field stays as it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceUpdate {
+    #[serde(default)]
+    pub player: Option<bool>,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// The longest device name (the token label).
+pub const MAX_DEVICE_NAME: usize = 60;
+
+impl DeviceUpdate {
+    pub fn validate(&self) -> Result<(), Invalid> {
+        match &self.name {
+            Some(n) => text("name", n, MAX_DEVICE_NAME, true),
+            None => Ok(()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -274,5 +321,17 @@ mod tests {
         assert!(control(RemoteAction::Seek, None).validate().is_err());
         assert!(control(RemoteAction::Seek, Some(-1)).validate().is_err());
         assert!(control(RemoteAction::Play, None).validate().is_err());
+        let rename = |n: &str| DeviceUpdate { player: None, name: Some(n.into()) };
+        assert!(rename("Living room TV").validate().is_ok());
+        assert!(rename("  ").validate().is_err());
+        assert!(rename(&"x".repeat(61)).validate().is_err());
+        assert!(DeviceUpdate::default().validate().is_ok());
+    }
+
+    #[test]
+    fn targets_from_older_servers_count_as_online() {
+        let t: Target =
+            serde_json::from_str(r#"{"id":"a","name":"TV","own":true,"services":[],"nowPlaying":null}"#).unwrap();
+        assert!(t.online);
     }
 }

@@ -22,9 +22,10 @@ Run it at home and every person in the house gets:
 - the video lists of everything anyone follows, fetched all day (YouTube once for the whole
   house, Floatplane and Sauce+ per person), so devices open to a fresh grid; open apps hear
   about changes within seconds;
-- "Play on TV…": send a video from a phone to a TV that has the app open, then use the
-  phone as its remote. A TV set to Everyone (Devices page) takes videos from the whole
-  house, and each person's progress stays in their own library.
+- "Play on…": send a video from a phone to a player (a TV, or any device made one in its
+  settings or on the Devices page) that has the app open, then use the phone as its remote.
+  The button shows only where there is another player to send to. A player set to Everyone
+  takes videos from the whole house, and each person's progress stays in their own library.
 
 The server leads: when two devices disagree, its copy wins unless a change is clearly newer.
 

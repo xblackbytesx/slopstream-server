@@ -7,6 +7,10 @@
 //! Who may play on a TV: its own person, and everyone once its owner shares
 //! it. A guest's progress goes into the guest's library ([`report`]), never
 //! the TV account's.
+//!
+//! Which devices are players is stored per token (`api_tokens.player`); the
+//! relay only holds the ones open now. [`Remote::targets`] lists every
+//! registered player from the database, with whether it is open.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -17,6 +21,7 @@ use slopstream_core::remote::{
     RemoteStatus, SendRequest, StateReport, Target,
 };
 use slopstream_core::services;
+use sqlx::PgPool;
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -179,7 +184,15 @@ impl Remote {
         });
     }
 
-    /// The token was revoked: it is no TV any more.
+    /// Renamed on the device or the website: senders see the new name.
+    pub fn rename(&self, tv: Uuid, name: &str) {
+        self.with(tv, |t| {
+            t.name = name.to_string();
+            t.changed();
+        });
+    }
+
+    /// The token was revoked, or the device is no player any more.
     pub fn forget(&self, tv: Uuid) {
         if let Some(t) = self.tvs.lock().unwrap().remove(&tv) {
             t.changed();
@@ -196,10 +209,27 @@ impl Remote {
         wait: Duration,
     ) -> Result<ReceiveAnswer, ApiError> {
         req.validate().map_err(|e| ApiError::bad(e.0))?;
-        let (name, shared): (String, bool) = sqlx::query_as("SELECT label, shared FROM api_tokens WHERE id = $1")
-            .bind(user.token_id)
-            .fetch_one(&st.pool)
-            .await?;
+        let (name, shared, player): (String, bool, Option<bool>) =
+            sqlx::query_as("SELECT label, shared, player FROM api_tokens WHERE id = $1")
+                .bind(user.token_id)
+                .fetch_one(&st.pool)
+                .await?;
+        match player {
+            Some(false) => {
+                return Err(ApiError::Forbidden(
+                    "this device is not a player: turn it on in its settings or on the Devices page".into(),
+                ));
+            }
+            // Waiting for videos before anyone decided (an app from before players): it is one.
+            None => {
+                sqlx::query("UPDATE api_tokens SET player = true WHERE id = $1 AND player IS NULL")
+                    .bind(user.token_id)
+                    .execute(&st.pool)
+                    .await?;
+                players_changed(st, user.id, shared).await?;
+            }
+            Some(true) => {}
+        }
         let mut rx = {
             let mut tvs = self.tvs.lock().unwrap();
             let tv = tvs.entry(user.token_id).or_insert_with(|| Tv::new(user.id, name.clone(), shared));
@@ -243,22 +273,35 @@ impl Remote {
         });
     }
 
-    /// The TVs this person may play on, open now, by name.
-    pub fn targets(&self, user: &AuthUser) -> Vec<Target> {
+    /// Every player this person may play on, by name, never the asking device
+    /// itself: registered ones from the database, open or not.
+    pub async fn targets(&self, pool: &PgPool, user: &AuthUser) -> Result<Vec<Target>, sqlx::Error> {
+        let rows: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+            "SELECT t.id, t.user_id, t.label FROM api_tokens t JOIN users u ON u.id = t.user_id
+              WHERE t.player IS TRUE AND t.revoked_at IS NULL AND u.disabled_at IS NULL
+                AND t.id <> $1 AND (t.user_id = $2 OR t.shared)",
+        )
+        .bind(user.token_id)
+        .bind(user.id)
+        .fetch_all(pool)
+        .await?;
         let tvs = self.tvs.lock().unwrap();
-        let mut out: Vec<Target> = tvs
-            .iter()
-            .filter(|(id, t)| **id != user.token_id && t.allows(user.id) && t.online())
-            .map(|(id, t)| Target {
-                id: id.to_string(),
-                name: t.name.clone(),
-                own: t.owner == user.id,
-                services: t.services.clone(),
-                now_playing: t.now.clone(),
+        let mut out: Vec<Target> = rows
+            .into_iter()
+            .map(|(id, owner, name)| {
+                let open = tvs.get(&id).filter(|t| t.online());
+                Target {
+                    id: id.to_string(),
+                    name,
+                    own: owner == user.id,
+                    services: open.map(|t| t.services.clone()).unwrap_or_default(),
+                    now_playing: open.and_then(|t| t.now.clone()),
+                    online: open.is_some(),
+                }
             })
             .collect();
         out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
-        out
+        Ok(out)
     }
 
     /// Starts a new session on the TV.
@@ -376,4 +419,31 @@ impl Remote {
         }
         Ok(())
     }
+}
+
+/// A player was added, removed, renamed or (un)shared: the lists its owner's
+/// devices show changed, and everyone's when it is shared. Wakes them
+/// (`/changes`), so a Play on button appears or goes within seconds.
+pub async fn players_changed(st: &AppState, owner: Uuid, shared: bool) -> Result<(), sqlx::Error> {
+    if shared {
+        let everyone: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM users WHERE disabled_at IS NULL").fetch_all(&st.pool).await?;
+        st.changes.bump_all(&everyone);
+    } else {
+        st.changes.bump(owner);
+    }
+    Ok(())
+}
+
+/// The name of a player `user` may play on (never their own device), when it is one.
+pub async fn player_name(pool: &PgPool, tv: Uuid, user: &AuthUser) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT label FROM api_tokens WHERE id = $1 AND id <> $2 AND player IS TRUE AND revoked_at IS NULL
+            AND (user_id = $3 OR shared)",
+    )
+    .bind(tv)
+    .bind(user.token_id)
+    .bind(user.id)
+    .fetch_optional(pool)
+    .await
 }

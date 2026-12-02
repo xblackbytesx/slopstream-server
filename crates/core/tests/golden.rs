@@ -301,8 +301,19 @@ fn remote() {
                 own: false,
                 services: vec!["yt".into(), "fp".into()],
                 now_playing: Some(now_playing.clone()),
+                online: true,
             }],
         },
     );
+    check(
+        "device_info",
+        &DeviceInfo {
+            id: "0b7d9a8e-1c2f-4e3d-9a5b-6c7d8e9f0a1b".into(),
+            name: "Living room TV".into(),
+            player: Some(true),
+            shared: false,
+        },
+    );
+    check("device_update", &DeviceUpdate { player: Some(true), name: Some("Living room TV".into()) });
     check("remote_status", &RemoteStatus { generation: 3, online: true, now_playing: Some(now_playing) });
 }

@@ -227,6 +227,17 @@ Services and a registered web receiver that cannot run the app's player):
   TV not signed in there is refused with its name.
 - The sender's remote follows `GET /remote/{target}/status?since=N`
   (long-poll on the TV's reports). A revoked token is dropped from the relay.
+- **Players** (2026-12-02, the owner's design; app decision 28): which devices
+  take videos is a role per token, `api_tokens.player` (migration 0006; NULL:
+  undecided). Set by the device (`GET`/`PUT /api/v1/device`, which also
+  renames it) or the owner on the Devices page (Player switch; Everyone only
+  shows for players); the later change wins. `/remote/targets` lists every
+  registered player the caller may use, never the calling token, with
+  `online` (open now); sending to a closed one answers "not open". A
+  non-player's `receive` is refused; an undecided token that receives (an app
+  from before players) becomes a player. Any change to who is a player, a
+  name, sharing or a revoke wakes the owner's devices, everyone's when shared
+  (`remote::players_changed`), so Play on buttons follow within seconds.
 
 ## Invariants
 

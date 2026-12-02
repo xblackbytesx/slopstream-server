@@ -5,8 +5,8 @@ mod common;
 use axum::http::StatusCode;
 use common::{Browser, Db, Device};
 use slopstream_core::remote::{
-    ControlRequest, PlayState, ReceiveAnswer, ReceiveRequest, RemoteAction, RemoteItem, RemoteStatus, SendAnswer,
-    SendRequest, StateReport, Targets,
+    ControlRequest, DeviceInfo, DeviceUpdate, PlayState, ReceiveAnswer, ReceiveRequest, RemoteAction, RemoteItem,
+    RemoteStatus, SendAnswer, SendRequest, StateReport, Targets,
 };
 use slopstream_server::auth::Role;
 use uuid::Uuid;
@@ -60,7 +60,7 @@ async fn a_phone_plays_on_its_own_tv_and_steers_it() {
     assert!(first.commands.is_empty());
     let list = targets(&phone).await.targets;
     assert_eq!(list.len(), 1);
-    assert!(list[0].own && list[0].name == "Living room TV" && list[0].now_playing.is_none());
+    assert!(list[0].own && list[0].online && list[0].name == "Living room TV" && list[0].now_playing.is_none());
     // A TV never lists itself.
     assert!(targets(&tv).await.targets.is_empty());
 
@@ -174,7 +174,9 @@ async fn a_tv_takes_only_what_it_can_play_and_only_while_open() {
 
     let (s, _) = tv.call::<()>("POST", "/api/v1/remote/offline", None).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
-    assert!(targets(&phone).await.targets.is_empty());
+    // Still a player, listed, but closed: nothing plays on it until it opens again.
+    let list = targets(&phone).await.targets;
+    assert!(list.len() == 1 && !list[0].online && list[0].services.is_empty());
     assert_eq!(play(&phone, tv_id, item("yt")).await.0, StatusCode::TOO_MANY_REQUESTS);
 
     // A revoked TV is gone, not offline.
@@ -183,5 +185,77 @@ async fn a_tv_takes_only_what_it_can_play_and_only_while_open() {
     web.post(&format!("/devices/tokens/{tv_id}/revoke"), &[]).await;
     assert!(targets(&phone).await.targets.is_empty());
     assert_eq!(play(&phone, tv_id, item("yt")).await.0, StatusCode::NOT_FOUND);
+    db.drop().await;
+}
+
+async fn device(d: &Device) -> DeviceInfo {
+    let (status, body) = d.call::<()>("GET", "/api/v1/device", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+async fn set_device(d: &Device, update: DeviceUpdate) -> (StatusCode, String) {
+    d.call("PUT", "/api/v1/device", Some(&update)).await
+}
+
+/// The counter `/changes` waits on: a different number wakes the app.
+async fn generation(d: &Device) -> u64 {
+    let (_, body) = d.call::<()>("GET", "/api/v1/changes?since=18446744073709551615", None).await;
+    serde_json::from_str::<serde_json::Value>(&body).unwrap()["generation"].as_u64().unwrap()
+}
+
+/// Players are a role per device (2026-12-02): set on the device or on the website, the same
+/// value either way; every registered player is listed, open or not, never to itself.
+#[tokio::test]
+async fn players_are_a_role_set_on_the_device_or_the_website() {
+    let Some(db) = Db::new().await else { return };
+    let sam = db.person("sam@example.com", Role::Admin).await;
+    let phone = db.device(sam, "Pixel").await;
+    let tv = db.device(sam, "Living room TV").await;
+    let tv_id = token_id(&db, "Living room TV").await;
+
+    // Nobody decided yet: no player, nothing to list.
+    assert_eq!(device(&phone).await.player, None);
+    assert!(targets(&phone).await.targets.is_empty());
+
+    // The TV says it is one (its default): listed before it ever opens, as closed.
+    let woke = generation(&phone).await;
+    let (status, body) = set_device(&tv, DeviceUpdate { player: Some(true), name: None }).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_ne!(generation(&phone).await, woke, "the phone is woken to show its Play on button");
+    let list = targets(&phone).await.targets;
+    assert!(list.len() == 1 && !list[0].online);
+    assert_eq!(play(&phone, tv_id, item("yt")).await.0, StatusCode::TOO_MANY_REQUESTS);
+    receive(&tv, None).await;
+    assert!(targets(&phone).await.targets[0].online);
+    // Never to itself, player or not.
+    assert!(targets(&tv).await.targets.is_empty());
+
+    // Renamed on the device: the new name everywhere.
+    let (status, _) = set_device(&tv, DeviceUpdate { player: None, name: Some("  Bedroom TV ".into()) }).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(targets(&phone).await.targets[0].name, "Bedroom TV");
+    let (status, _) = set_device(&tv, DeviceUpdate { player: None, name: Some(" ".into()) }).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Turned off on the website: the TV reads it back, takes nothing more, and is gone at once.
+    let mut web = Browser::logged_in(db.app(), "sam@example.com").await;
+    let woke = generation(&tv).await;
+    let r = web.post(&format!("/devices/tokens/{tv_id}/player"), &[("player", "false")]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert_ne!(generation(&tv).await, woke, "the TV is woken to follow");
+    assert_eq!(device(&tv).await.player, Some(false));
+    assert!(targets(&phone).await.targets.is_empty());
+    let (status, body) = tv
+        .call("POST", "/api/v1/remote/receive", Some(&ReceiveRequest { since: None, services: vec!["yt".into()] }))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(play(&phone, tv_id, item("yt")).await.0, StatusCode::NOT_FOUND);
+
+    // And back on from the device itself.
+    set_device(&tv, DeviceUpdate { player: Some(true), name: None }).await;
+    assert_eq!(targets(&phone).await.targets.len(), 1);
+    let page = web.get("/devices").await;
+    assert!(page.body.contains(">Player</button>"), "{}", page.body);
     db.drop().await;
 }

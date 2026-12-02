@@ -16,6 +16,7 @@ use crate::AppState;
 use crate::auth::token_hash;
 use crate::error::{ApiError, WebError};
 use crate::pairing::{self, MAX_FAILURES};
+use crate::remote;
 use crate::users;
 
 type Page = Result<Response, WebError>;
@@ -24,6 +25,8 @@ pub struct TokenRow {
     pub id: Uuid,
     pub label: String,
     pub paired: bool,
+    /// Takes videos from other devices; None: not decided yet (shown as no).
+    pub player: bool,
     /// Everyone in the house may play on it (remote.rs).
     pub shared: bool,
     /// Waiting for something to play right now: a TV with Slopstream open.
@@ -57,12 +60,13 @@ pub async fn page(
         id: Uuid,
         label: String,
         paired: bool,
+        player: Option<bool>,
         shared: bool,
         created_at: DateTime<Utc>,
         last_used_at: Option<DateTime<Utc>>,
     }
     let rows: Vec<Stored> = sqlx::query_as(
-        "SELECT id, label, paired, shared, created_at, last_used_at FROM api_tokens
+        "SELECT id, label, paired, player, shared, created_at, last_used_at FROM api_tokens
           WHERE user_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC",
     )
     .bind(user.id)
@@ -74,6 +78,7 @@ pub async fn page(
             id: r.id,
             label: r.label,
             paired: r.paired,
+            player: r.player == Some(true),
             shared: r.shared,
             open: st.remote.is_online(r.id),
             created: local_day(r.created_at, user.tz),
@@ -103,12 +108,18 @@ pub async fn create_token(State(st): State<AppState>, user: WebUser, Form(f): Fo
 
 /// The device stops syncing at once. Its library stays on the device.
 pub async fn revoke(State(st): State<AppState>, user: WebUser, Path(id): Path<Uuid>, headers: HeaderMap) -> Page {
-    sqlx::query("UPDATE api_tokens SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL")
-        .bind(id)
-        .bind(user.id)
-        .execute(&st.pool)
-        .await?;
+    let was: Option<(Option<bool>, bool)> = sqlx::query_as(
+        "UPDATE api_tokens SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+         RETURNING player, shared",
+    )
+    .bind(id)
+    .bind(user.id)
+    .fetch_optional(&st.pool)
+    .await?;
     st.remote.forget(id);
+    if let Some((Some(true), shared)) = was {
+        remote::players_changed(&st, user.id, shared).await?;
+    }
     if is_htmx(&headers) {
         return Ok("".into_response());
     }
@@ -137,6 +148,38 @@ pub async fn set_shared(
         return Err(ApiError::NotFound.into());
     }
     st.remote.set_shared(id, f.shared);
+    // Whoever gained or lost it as a player sees that at once (both ways: everyone).
+    remote::players_changed(&st, user.id, true).await?;
+    Ok(Redirect::to("/devices").into_response())
+}
+
+#[derive(Deserialize)]
+pub struct PlayerForm {
+    player: bool,
+}
+
+/// Makes the device a player (it takes videos from the others) or not. The
+/// device hears about it on its next wake-up and follows; it can change it
+/// back in its own settings.
+pub async fn set_player(
+    State(st): State<AppState>,
+    user: WebUser,
+    Path(id): Path<Uuid>,
+    Form(f): Form<PlayerForm>,
+) -> Page {
+    let shared: Option<bool> = sqlx::query_scalar(
+        "UPDATE api_tokens SET player = $3 WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL RETURNING shared",
+    )
+    .bind(id)
+    .bind(user.id)
+    .bind(f.player)
+    .fetch_optional(&st.pool)
+    .await?;
+    let Some(shared) = shared else { return Err(ApiError::NotFound.into()) };
+    if !f.player {
+        st.remote.forget(id);
+    }
+    remote::players_changed(&st, user.id, shared).await?;
     Ok(Redirect::to("/devices").into_response())
 }
 

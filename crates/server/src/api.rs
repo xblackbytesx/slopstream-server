@@ -10,7 +10,8 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use slopstream_core::remote::{
-    ControlRequest, ReceiveAnswer, ReceiveRequest, RemoteStatus, SendAnswer, SendRequest, StateReport, Targets,
+    ControlRequest, DeviceInfo, DeviceUpdate, ReceiveAnswer, ReceiveRequest, RemoteStatus, SendAnswer, SendRequest,
+    StateReport, Targets,
 };
 use slopstream_core::wire::{
     ChangesAnswer, DurationsStored, ExpiredReport, FeedDurations, FeedRefresh, FeedRequest, FeedResponse, PairPoll,
@@ -39,6 +40,7 @@ pub fn routes() -> Router<AppState> {
         .route("/remote/offline", post(remote_offline))
         .route("/remote/state", post(remote_state))
         .route("/remote/targets", get(remote_targets))
+        .route("/device", get(device).put(update_device))
         .route("/remote/{target}/play", post(remote_play))
         .route("/remote/{target}/control", post(remote_control))
         .route("/remote/{target}/status", get(remote_status))
@@ -190,8 +192,57 @@ async fn remote_state(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn remote_targets(State(st): State<AppState>, u: AuthUser) -> Json<Targets> {
-    Json(Targets { targets: st.remote.targets(&u) })
+async fn remote_targets(State(st): State<AppState>, u: AuthUser) -> Result<Json<Targets>, ApiError> {
+    Ok(Json(Targets { targets: st.remote.targets(&st.pool, &u).await? }))
+}
+
+async fn device_info(st: &AppState, u: &AuthUser) -> Result<DeviceInfo, ApiError> {
+    let (name, player, shared): (String, Option<bool>, bool) =
+        sqlx::query_as("SELECT label, player, shared FROM api_tokens WHERE id = $1")
+            .bind(u.token_id)
+            .fetch_one(&st.pool)
+            .await?;
+    Ok(DeviceInfo { id: u.token_id.to_string(), name, player, shared })
+}
+
+/// This device as the server knows it: its name and whether it is a player.
+async fn device(State(st): State<AppState>, u: AuthUser) -> Result<Json<DeviceInfo>, ApiError> {
+    Ok(Json(device_info(&st, &u).await?))
+}
+
+/// The device changes its own role or name (its settings). The website does
+/// the same for the owner (`web::devices`); the later change wins.
+async fn update_device(
+    State(st): State<AppState>,
+    u: AuthUser,
+    Json(req): Json<DeviceUpdate>,
+) -> Result<Json<DeviceInfo>, ApiError> {
+    req.validate().map_err(|e| ApiError::bad(e.0))?;
+    let before = device_info(&st, &u).await?;
+    let name = req.name.as_deref().map(str::trim).filter(|n| *n != before.name);
+    if let Some(n) = name {
+        sqlx::query("UPDATE api_tokens SET label = $2 WHERE id = $1")
+            .bind(u.token_id)
+            .bind(n)
+            .execute(&st.pool)
+            .await?;
+        st.remote.rename(u.token_id, n);
+    }
+    let player = req.player.filter(|p| before.player != Some(*p));
+    if let Some(p) = player {
+        sqlx::query("UPDATE api_tokens SET player = $2 WHERE id = $1")
+            .bind(u.token_id)
+            .bind(p)
+            .execute(&st.pool)
+            .await?;
+        if !p {
+            st.remote.forget(u.token_id);
+        }
+    }
+    if name.is_some() || player.is_some() {
+        remote::players_changed(&st, u.id, before.shared).await?;
+    }
+    Ok(Json(device_info(&st, &u).await?))
 }
 
 async fn remote_play(
@@ -200,7 +251,15 @@ async fn remote_play(
     Path(target): Path<uuid::Uuid>,
     Json(req): Json<SendRequest>,
 ) -> Result<Json<SendAnswer>, ApiError> {
-    Ok(Json(SendAnswer { session: st.remote.send(target, &u, req)? }))
+    match st.remote.send(target, &u, req) {
+        Ok(session) => Ok(Json(SendAnswer { session })),
+        // A registered player not opened since the server started: closed, not unknown.
+        Err(ApiError::NotFound) => match remote::player_name(&st.pool, target, &u).await? {
+            Some(name) => Err(ApiError::Busy(format!("{name} is not open in Slopstream right now"))),
+            None => Err(ApiError::NotFound),
+        },
+        Err(e) => Err(e),
+    }
 }
 
 async fn remote_control(

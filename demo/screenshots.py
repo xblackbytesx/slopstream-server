@@ -61,6 +61,15 @@ def sync(token: str, body: dict) -> dict:
         return json.loads(r.read())
 
 
+def set_device(token: str, body: dict) -> None:
+    """What the app does on connecting: tells the server whether this device is a player."""
+    req = urllib.request.Request(
+        f"{URL}/api/v1/device", data=json.dumps(body).encode(), method="PUT",
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+    )
+    urllib.request.urlopen(req, timeout=30).close()
+
+
 def seed(page) -> None:
     page.goto(f"{URL}/login")
     page.fill("input[name=email]", EMAIL)
@@ -80,8 +89,10 @@ def seed(page) -> None:
         return page.locator("#new-token-value").inner_text().strip()
 
     phone = token("Pixel 10")
-    token("Living room TV")
-    token("Bedroom TV")
+    # TVs are players, the phone is not (the app's defaults).
+    set_device(phone, {"player": False})
+    for tv in ("Living room TV", "Bedroom TV"):
+        set_device(token(tv), {"player": True})
     # The living room TV takes videos from the whole house.
     page.goto(f"{URL}/devices")
     page.locator("tr", has_text="Living room TV").locator("form[action$='/shared'] button").click()

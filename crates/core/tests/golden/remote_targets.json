@@ -25,7 +25,8 @@
         "error": null,
         "at": 1761230000000,
         "guest": true
-      }
+      },
+      "online": true
     }
   ]
 }
