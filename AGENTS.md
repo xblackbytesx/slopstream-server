@@ -272,6 +272,16 @@ Services and a registered web receiver that cannot run the app's player):
 5. Synced app settings (quality cap, live toggle) per person.
 6. `SLOPSTREAM_SECRET_KEY` rotation command.
 
+## README pictures
+
+`make screenshots` (2026-12-02): runs the app repo's `make showcase` (`../slopstream`), then a
+throwaway server and Postgres (`docker/docker-compose-screenshots.yml`, feeds off) that
+`demo/screenshots.py` seeds through the website and `/api/v1/sync` with the app's demo
+channels, photographs (`docs/screenshots/web-*.png`) and draws `hero.png` from
+(`demo/hero.html`: the website on a laptop, the app on a phone). Pictures are answered from
+the app's `demo/.cache`, never the network. Table action cells stay table cells
+(`td.actions` as flex broke the row borders).
+
 ## Deployment rules
 
 - A new crate needs a `COPY crates/<name>/Cargo.toml` line in

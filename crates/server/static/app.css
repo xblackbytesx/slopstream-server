@@ -110,7 +110,9 @@ button.link { background: none; border: none; color: var(--muted); padding: 0.3r
 button.link:hover { color: var(--text); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 form.inline-form, .actions form { display: inline; }
-.actions { display: flex; gap: 0.35rem; justify-content: flex-end; flex-wrap: wrap; }
+/* A table cell, so its border lines up with the row's (flex would make it a box). */
+.actions { text-align: right; white-space: nowrap; }
+.actions form + form { margin-left: 0.35rem; }
 
 /* Messages */
 .error, .ok, .warn-box { padding: 0.6rem 0.85rem; border-radius: 8px; margin: 0 0 1rem; }

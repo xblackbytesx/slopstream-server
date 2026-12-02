@@ -11,6 +11,8 @@ their devices.
 [![Image](https://img.shields.io/badge/image-ghcr.io-2496ED?logo=docker&logoColor=white)](https://github.com/xblackbytesx/slopstream-server/pkgs/container/slopstream-server)
 [![Rust 1.92](https://img.shields.io/badge/Rust-1.92-B7410E?logo=rust&logoColor=white)](rust-toolchain.toml)
 
+![The server's website on a laptop showing Watch later, and the Slopstream app on a phone in front of it showing the newest videos](docs/screenshots/hero.png)
+
 Run it at home and every person in the house gets:
 
 - subscriptions and favorites, Watch later, watch progress and history on every device;
@@ -25,6 +27,23 @@ Run it at home and every person in the house gets:
   house, and each person's progress stays in their own library.
 
 The server leads: when two devices disagree, its copy wins unless a change is clearly newer.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/web-subscriptions.png" alt="Subscriptions on the website: follow a channel, favorites first"></td>
+    <td><img src="docs/screenshots/web-history.png" alt="History on the website: progress and watched marks from every device"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/web-watch-later.png" alt="Watch later on the website"></td>
+    <td><img src="docs/screenshots/web-devices.png" alt="Devices: pairing, tokens, and which TV takes videos from everyone"></td>
+  </tr>
+</table>
+
+The pictures show real channels and their public videos (the app repo's
+[`demo/`](https://github.com/xblackbytesx/slopstream/tree/master/demo)), on a throwaway server
+made by `make screenshots`. The videos and thumbnails belong to their creators.
 
 ## What it is not
 
@@ -58,7 +77,8 @@ to Obtainium). In the app: Settings, Sync server, enter the server's address. Th
 shows a code; type it on the website under Devices, Pair. Phones can also paste a token
 instead.
 
-Development and the design: [AGENTS.md](AGENTS.md).
+Development and the design: [AGENTS.md](AGENTS.md). `make screenshots` redraws the pictures
+above; it needs the app repo next to this one.
 
 ## License
 

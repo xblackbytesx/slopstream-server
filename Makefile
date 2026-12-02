@@ -21,12 +21,17 @@
 #   make logs
 #   make admin EMAIL=you@example.com      (first account; then set its password)
 #   make password EMAIL=you@example.com   (prompts, input not echoed)
+#
+# README pictures
+#   make screenshots   the app's showcase (../slopstream), then a throwaway
+#                      server seeded with its demo channels -> docs/screenshots
 
 DEV_COMPOSE   = docker compose -f docker/docker-compose-dev.yml
 LOCAL_COMPOSE = docker compose --env-file .env -f docker/docker-compose-build.yml
+SHOTS_COMPOSE = HOST_UID=$$(id -u) HOST_GID=$$(id -g) docker compose -f docker/docker-compose-screenshots.yml
 DEV_RUN       = $(DEV_COMPOSE) run --rm --build slopstream-server
 
-.PHONY: dev reset test lint fmt secret image up down logs admin password
+.PHONY: dev reset test lint fmt secret image up down logs admin password screenshots
 
 dev:
 	$(DEV_COMPOSE) up --build
@@ -66,3 +71,10 @@ admin:
 
 password:
 	@stty -echo; $(LOCAL_COMPOSE) exec -T slopstream-server slopstream-server set-password $(EMAIL); status=$$?; stty echo; echo; exit $$status
+
+screenshots:
+	@[ -f ../slopstream/demo/demo.json ] || { echo "needs the app repo at ../slopstream"; exit 1; }
+	$(MAKE) -C ../slopstream showcase
+	$(SHOTS_COMPOSE) up -d --build --wait slopstream-server
+	$(SHOTS_COMPOSE) run --rm --build shooter python demo/screenshots.py all || { $(SHOTS_COMPOSE) down -v; exit 1; }
+	$(SHOTS_COMPOSE) down -v

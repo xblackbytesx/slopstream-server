@@ -1,0 +1,62 @@
+# make screenshots: a throwaway server, seeded with the app repo's demo
+# channels (../slopstream/demo) and photographed. Nothing persists but the
+# pictures in docs/screenshots.
+name: slopstream-screenshots
+
+x-server: &server
+  image: slopstream-server:screenshots
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+  environment:
+    DATABASE_URL: postgres://slopstream:slopstream@postgres:5432/slopstream
+    SLOPSTREAM_BIND: 0.0.0.0:8080
+    SLOPSTREAM_SECRET_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    SLOPSTREAM_PUBLIC_URL: http://192.168.1.10:8080
+    SLOPSTREAM_COOKIE_SECURE: "false"
+    SLOPSTREAM_FEEDS: "false"
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: slopstream
+      POSTGRES_PASSWORD: slopstream
+      POSTGRES_DB: slopstream
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "slopstream"]
+      interval: 2s
+      retries: 30
+
+  account:
+    <<: *server
+    entrypoint: ["sh", "-c", "slopstream-server create-admin alex@example.com && echo demo-password-1 | slopstream-server set-password alex@example.com"]
+
+  slopstream-server:
+    <<: *server
+    depends_on:
+      account:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 2s
+      retries: 30
+
+  shooter:
+    image: slopstream-screenshots-tools
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.screenshots
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      HOME: /tmp
+      SLOPSTREAM_URL: http://slopstream-server:8080
+      APP_DIR: /app
+    volumes:
+      - ..:/src
+      - ../../slopstream:/app:ro
