@@ -227,7 +227,7 @@ Services and a registered web receiver that cannot run the app's player):
   TV not signed in there is refused with its name.
 - The sender's remote follows `GET /remote/{target}/status?since=N`
   (long-poll on the TV's reports). A revoked token is dropped from the relay.
-- **Players** (2026-12-02, the owner's design; app decision 28): which devices
+- **Players** (0.5.0, 2026-12-02, the owner's design; app decision 28): which devices
   take videos is a role per token, `api_tokens.player` (migration 0006; NULL:
   undecided). Set by the device (`GET`/`PUT /api/v1/device`, which also
   renames it) or the owner on the Devices page (Player switch; Everyone only
