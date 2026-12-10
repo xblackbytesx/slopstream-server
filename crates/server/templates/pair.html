@@ -1,20 +1,32 @@
 {% extends "base.html" %}
+{%- import "icons.html" as icons -%}
 {% block title %}Pair a device · Slopstream{% endblock %}
 {% block nav %}{% include "nav.html" %}{% endblock %}
-{% block main_class %}narrow-wide{% endblock %}
 {% block content %}
-<h1>Pair a device</h1>
-<section class="card">
+<header class="page-header">
+  <div class="page-title">
+    <p class="eyebrow"><a href="/devices">Devices</a></p>
+    <h1>Pair a device</h1>
+    <p class="lede">In the app: Settings, Sync server. The device shows a code; type it here.</p>
+  </div>
+</header>
+<section class="panel pair-panel">
   {% if let Some((id, name)) = found %}
-  <p>Connect <strong>{{ name }}</strong> to your library? It will sync your subscriptions, Watch later, history and service sign-ins.</p>
-  <div class="row">
-    <form method="post" action="/pair/{{ id }}/approve"><button type="submit" class="primary">Connect</button></form>
-    <form method="post" action="/pair/{{ id }}/deny"><button type="submit">Not my device</button></form>
+  <div class="pair-found">
+    <span class="thing-icon on" aria-hidden="true">{% call icons::icon("devices") %}{% endcall %}</span>
+    <div class="row-main">
+      <h2>Connect {{ name }}?</h2>
+      <p class="hint">It will sync your subscriptions, Watch later, history and service sign-ins.</p>
+    </div>
+  </div>
+  <div class="form-actions">
+    <form method="post" action="/pair/{{ id }}/approve"><button type="submit" class="primary">{% call icons::icon("check") %}{% endcall %}Connect</button></form>
+    <form method="post" action="/pair/{{ id }}/deny"><button type="submit" class="quiet">Not my device</button></form>
   </div>
   {% else %}
-  {% if let Some(e) = error %}<p class="error">{{ e }}</p>{% endif %}
-  <form method="post" action="/pair" class="stack">
-    <label>The code on the device <input type="text" name="code" value="{{ code }}" placeholder="KJ7W-3MPQ" maxlength="12" autocomplete="off" autocapitalize="characters" required autofocus class="code"></label>
+  {% if let Some(e) = error %}<p class="notice error" role="alert">{{ e }}</p>{% endif %}
+  <form method="post" action="/pair" class="form">
+    <label class="field">The code on the device <input type="text" name="code" value="{{ code }}" placeholder="KJ7W-3MPQ" maxlength="12" autocomplete="off" autocapitalize="characters" required autofocus class="code"></label>
     <button type="submit" class="primary">Continue</button>
   </form>
   {% endif %}

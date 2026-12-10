@@ -107,7 +107,7 @@ async fn every_page_renders_under_the_csp() {
         .await;
     let mut b = Browser::logged_in(db.app(), "admin@example.com").await;
     b.post("/subscriptions/add", &[("source", "yt"), ("channel", "@LinusTechTips")]).await;
-    let mut pages = vec!["/login".to_string(), "/settings".into(), "/devices".into(), "/pair".into()];
+    let mut pages = vec!["/".to_string(), "/login".into(), "/settings".into(), "/devices".into(), "/pair".into()];
     pages.extend(["/admin/users".into(), "/services".into()]);
     for svc in ["yt", "fp", "sp"] {
         for p in ["/subscriptions", "/watch-later", "/history"] {
@@ -122,6 +122,8 @@ async fn every_page_renders_under_the_csp() {
     }
     assert!(b.get("/subscriptions?service=yt").await.body.contains("Linus Tech Tips"));
     assert!(b.get("/services").await.body.contains("sam_fp"));
-    assert_eq!(b.get("/").await.headers.get("location").unwrap(), "/subscriptions");
+    // Home: the account at a glance, the session's username but never its value.
+    let home = b.get("/").await.body;
+    assert!(home.contains("Hi, admin") && home.contains("sam_fp") && home.contains("Pixel"), "{home}");
     db.drop().await;
 }

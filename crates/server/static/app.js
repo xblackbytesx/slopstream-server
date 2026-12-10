@@ -17,13 +17,18 @@
     });
   });
 
-  // <form data-confirm="Question?">: ask before a plain (non-HTMX) submit.
+  // <form data-confirm="Question?">: ask before submitting. Capture phase:
+  // the body is hx-boost, and HTMX's own submit listener sits on the form,
+  // so a bubbling listener here ran after HTMX had already sent the request
+  // and Cancel still went ahead. Stopping the event here, before it reaches
+  // the form, stops both HTMX and the browser.
   document.addEventListener("submit", function (e) {
     var form = e.target;
     if (form.matches && form.matches("form[data-confirm]") && !window.confirm(form.getAttribute("data-confirm"))) {
       e.preventDefault();
+      e.stopPropagation();
     }
-  });
+  }, true);
 
   // Clear the flash box when a new request starts, so old errors do not linger.
   document.addEventListener("htmx:beforeRequest", function () {

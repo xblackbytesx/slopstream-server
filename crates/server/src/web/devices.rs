@@ -55,6 +55,12 @@ pub async fn page(
     headers: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<PairedQuery>,
 ) -> Page {
+    let tokens = list(&st, &user).await?;
+    html(DevicesPage { nav: Nav::new(&user, "devices"), tokens, server: st.public_base(&headers), paired: q.paired })
+}
+
+/// The person's connected devices, newest first (also on Home).
+pub async fn list(st: &AppState, user: &WebUser) -> Result<Vec<TokenRow>, sqlx::Error> {
     #[derive(sqlx::FromRow)]
     struct Stored {
         id: Uuid,
@@ -72,7 +78,7 @@ pub async fn page(
     .bind(user.id)
     .fetch_all(&st.pool)
     .await?;
-    let tokens = rows
+    Ok(rows
         .into_iter()
         .map(|r| TokenRow {
             id: r.id,
@@ -84,8 +90,7 @@ pub async fn page(
             created: local_day(r.created_at, user.tz),
             last_used: r.last_used_at.map(|t| local_day(t, user.tz)).unwrap_or_else(|| "never".into()),
         })
-        .collect();
-    html(DevicesPage { nav: Nav::new(&user, "devices"), tokens, server: st.public_base(&headers), paired: q.paired })
+        .collect())
 }
 
 #[derive(Template)]

@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{%- import "icons.html" as icons -%}
+{% block title %}Home · Slopstream{% endblock %}
+{% block nav %}{% include "nav.html" %}{% endblock %}
+{% block content %}
+<header class="greeting">
+  <p class="eyebrow">{{ greeting }}</p>
+  <h1>Hi, {{ first_name }}</h1>
+  <p class="lede">{% if devices.is_empty() %}Connect a device and your library follows you to every screen in the house.{% else %}Your library, in step on {{ devices.len() }} {% if devices.len() == 1 %}device{% else %}devices{% endif %}.{% endif %}</p>
+</header>
+
+<div class="stats">
+  <a class="stat" href="/subscriptions"><span class="stat-label">{% call icons::icon("channels") %}{% endcall %}Channels</span><strong>{{ counts.channels }}</strong><span class="hint">{{ counts.favorites }} starred</span></a>
+  <a class="stat" href="/watch-later"><span class="stat-label">{% call icons::icon("later") %}{% endcall %}Watch later</span><strong>{{ counts.later }}</strong><span class="hint">saved for later</span></a>
+  <a class="stat" href="/history"><span class="stat-label">{% call icons::icon("history") %}{% endcall %}In progress</span><strong>{{ counts.started }}</strong><span class="hint">{{ counts.watched }} watched</span></a>
+  <a class="stat" href="/devices"><span class="stat-label">{% call icons::icon("devices") %}{% endcall %}Devices</span><strong>{{ devices.len() }}</strong><span class="hint">{{ open }} open now</span></a>
+</div>
+
+{% if devices.is_empty() %}
+<section class="panel accent-panel">
+  <div class="panel-title"><h2>Connect your first device</h2><p class="hint">The app works without a server; connected, every device of yours shares one library.</p></div>
+  <ol class="steps">
+    <li><strong>In the app, open Settings, Sync server</strong><span class="hint">On a phone or a TV.</span></li>
+    <li><strong>Enter this server's address</strong><div class="copy-line"><code id="server-address">{{ server }}</code><button type="button" class="compact" data-copy="#server-address">Copy</button></div></li>
+    <li><strong>Type the code it shows on the pairing page</strong><span class="hint"><a href="/pair">Pair a device</a></span></li>
+  </ol>
+</section>
+{% endif %}
+
+<div class="with-aside">
+  <div class="main-column">
+    <section class="section-list">
+      <div class="panel-header">
+        <div class="panel-title"><h2>Where you left off</h2></div>
+        <a class="more-link" href="/history">All history{% call icons::icon("arrow") %}{% endcall %}</a>
+      </div>
+      {% if recent.is_empty() %}
+      <div class="empty-state">
+        {% call icons::icon("history") %}{% endcall %}
+        <p>Videos you start on any device show up here, with how far you got.</p>
+      </div>
+      {% else %}
+      <ul class="video-grid shelf">
+        {% for r in recent %}
+        <li class="video">
+          <div class="video-thumb">
+            {% if let Some(t) = r.thumbnail_url %}<img src="{{ t }}" alt="" loading="lazy" width="320" height="180">{% endif %}
+            {% if let Some(p) = r.progress %}<progress max="100" value="{{ p }}">{{ p }} %</progress>{% endif %}
+          </div>
+          <div class="video-body">
+            <div class="video-text">
+              <span class="video-title" title="{{ r.title }}">{{ r.title }}</span>
+              <span class="video-meta"><span class="svc {{ r.source }}" aria-hidden="true"></span> {{ r.channel }}{% if !r.channel.is_empty() %} · {% endif %}{{ r.when }}</span>
+            </div>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+  </div>
+  <aside class="side-column">
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title"><h2>Devices</h2></div>
+        <a class="more-link" href="/devices">Manage{% call icons::icon("arrow") %}{% endcall %}</a>
+      </div>
+      {% if devices.is_empty() %}
+      <p class="empty">None yet.</p>
+      {% else %}
+      <ul class="service-lines">
+        {% for d in devices %}
+        <li>
+          <span class="thing-icon{% if d.open %} on{% endif %}" aria-hidden="true">{% if d.player %}{% call icons::icon("tv") %}{% endcall %}{% else %}{% call icons::icon("phone") %}{% endcall %}{% endif %}</span>
+          <div class="row-main"><span class="row-title">{{ d.label }}</span><span class="meta">{% if d.open %}Open now{% else %}Last sync {{ d.last_used }}{% endif %}</span></div>
+          {% if d.open %}<span class="status on" aria-hidden="true"></span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title"><h2>Services</h2></div>
+        <a class="more-link" href="/services">Manage{% call icons::icon("arrow") %}{% endcall %}</a>
+      </div>
+      <ul class="service-lines">
+        <li><span class="svc-tile" aria-hidden="true"><span class="svc yt"></span></span><div class="row-main"><span class="row-title">YouTube</span><span class="meta">No sign-in needed</span></div><span class="badge ok"><span class="status on"></span>Ready</span></li>
+        {% for s in services %}
+        <li><span class="svc-tile" aria-hidden="true"><span class="svc {{ s.key }}"></span></span><div class="row-main"><span class="row-title">{{ s.label }}</span><span class="meta">{% if let Some(u) = s.username %}As {{ u }}{% else if s.status.is_some() %}Session stored{% else %}Not signed in{% endif %}</span></div>{% if let Some(st) = s.status %}<span class="badge {{ st.tone }}">{% if st.tone == "ok" %}<span class="status on"></span>{% endif %}{{ st.short }}</span>{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </section>
+  </aside>
+</div>
+{% endblock %}

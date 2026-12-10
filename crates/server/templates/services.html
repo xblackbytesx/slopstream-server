@@ -1,29 +1,43 @@
 {% extends "base.html" %}
+{%- import "icons.html" as icons -%}
 {% block title %}Services · Slopstream{% endblock %}
 {% block nav %}{% include "nav.html" %}{% endblock %}
 {% block content %}
-<h1>Services</h1>
-<p class="muted">Your own sign-ins, shared with your devices only. Sign in once in the app and every device of yours uses it; when it expires, sign in again on any one of them.</p>
-{% if let Some(n) = notice %}<p class="ok">{{ n }}</p>{% endif %}
-<div class="cols">
-{% for r in rows %}
-<section class="card">
-  <h2>{{ r.label }}</h2>
-  {% if let Some(s) = r.status %}
-  <p><strong>{{ s }}</strong>{% if let Some(u) = r.username %} as {{ u }}{% endif %}</p>
-  {% if let Some(c) = r.checked %}<p class="hint">Last checked {{ c }}.</p>{% endif %}
-  <div class="row">
-    <form method="post" action="/services/check"><input type="hidden" name="source" value="{{ r.key }}"><button type="submit" class="small">Check now</button></form>
-    <form method="post" action="/services/signout" data-confirm="Sign out of {{ r.label }} on all your devices?"><input type="hidden" name="source" value="{{ r.key }}"><button type="submit" class="small danger">Sign out everywhere</button></form>
+<header class="page-header">
+  <div class="page-title">
+    <p class="eyebrow">Account</p>
+    <h1>Services</h1>
+    <p class="lede">Your own sign-ins, shared with your devices only. Sign in once in the app and every device of yours uses it; when one expires, sign in again on any of them. YouTube needs none.</p>
   </div>
-  {% else %}
-  <p class="muted">Not signed in. Sign in from the app, or paste a session below.</p>
+</header>
+{% if let Some(n) = notice %}<p class="notice ok">{{ n }}</p>{% endif %}
+<div class="panels">
+{% for r in rows %}
+<section class="panel">
+  <div class="panel-header">
+    <span class="svc-tile" aria-hidden="true"><span class="svc {{ r.key }}"></span></span>
+    <div class="panel-title">
+      <h2>{{ r.label }}</h2>
+      {% if let Some(s) = r.status %}<span class="hint">{{ s.detail }}</span>{% else %}<span class="hint">Not signed in. Sign in from the app, or paste a session below.</span>{% endif %}
+    </div>
+    {% if let Some(s) = r.status %}<span class="badge {{ s.tone }}">{% if s.tone == "ok" %}<span class="status on"></span>{% endif %}{{ s.short }}</span>{% else %}<span class="badge">Not signed in</span>{% endif %}
+  </div>
+  {% if r.status.is_some() %}
+  <dl class="facts meta">
+    <div><dt>Account</dt><dd>{% if let Some(u) = r.username %}{{ u }}{% else %}unknown{% endif %}</dd></div>
+    <div><dt>Last checked</dt><dd>{% if let Some(c) = r.checked %}{{ c }}{% else %}never{% endif %}</dd></div>
+  </dl>
+  <div class="form-actions">
+    <form method="post" action="/services/check"><input type="hidden" name="source" value="{{ r.key }}"><button type="submit" class="compact">{% call icons::icon("refresh") %}{% endcall %}Check now</button></form>
+    <form method="post" action="/services/signout" data-confirm="Sign out of {{ r.label }} on all your devices?"><input type="hidden" name="source" value="{{ r.key }}"><button type="submit" class="compact quiet danger">Sign out everywhere</button></form>
+  </div>
   {% endif %}
-  <details>
+  <details class="disclosure">
     <summary>Paste a session</summary>
-    <form method="post" action="/services/session" class="stack">
+    <form method="post" action="/services/session" class="form">
       <input type="hidden" name="source" value="{{ r.key }}">
-      <label>The <code>{{ r.cookie }}</code> cookie (or the whole Cookie header) from a browser where you are signed in
+      <label class="field">The <code>{{ r.cookie }}</code> cookie
+        <span class="hint">Or the whole Cookie header, from a browser where you are signed in. It is stored encrypted and never shown again.</span>
         <input type="password" name="session" autocomplete="off" required></label>
       <button type="submit">Save</button>
     </form>

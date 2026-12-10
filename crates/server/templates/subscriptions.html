@@ -1,35 +1,50 @@
 {% extends "base.html" %}
+{%- import "icons.html" as icons -%}
 {% block title %}Subscriptions · {{ service.label }} · Slopstream{% endblock %}
 {% block nav %}{% include "nav.html" %}{% endblock %}
 {% block content %}
-<h1>Subscriptions</h1>
+<header class="page-header">
+  <div class="page-title">
+    <p class="eyebrow">Library</p>
+    <h1>Subscriptions</h1>
+    <p class="lede">The channels every device of yours follows. The server fetches their new videos all day, so your devices find them ready.</p>
+  </div>
+</header>
 {% let base = "/subscriptions" %}
 {% include "tabs.html" %}
-{% if added %}<p class="ok">Followed. Your devices pick it up on their next sync.</p>{% endif %}
+{% if added %}<p class="notice ok">Followed. Your devices pick it up within seconds.</p>{% endif %}
 {% if service.add_on_web %}
-<section class="card">
-  <h2>Follow a channel</h2>
-  <form method="post" action="/subscriptions/add" class="inline" hx-disabled-elt="find button">
+<section class="panel accent-panel">
+  <div class="panel-title">
+    <h2>Follow a channel</h2>
+    <p class="hint">Paste a channel link, an @handle or a UC… id.</p>
+  </div>
+  <form method="post" action="/subscriptions/add" class="field-row" hx-disabled-elt="find button">
     <input type="hidden" name="source" value="{{ service.key }}">
-    <input type="text" name="channel" placeholder="Channel link, @handle or UC… id" maxlength="300" required autocomplete="off">
-    <button type="submit" class="primary">Follow</button>
+    <input type="text" name="channel" placeholder="youtube.com/@channel" maxlength="300" required autocomplete="off" aria-label="Channel">
+    <button type="submit" class="primary">{% call icons::icon("plus") %}{% endcall %}Follow</button>
   </form>
 </section>
 {% else if service.can_unsubscribe %}
-<p class="muted">Pick {{ service.label }} creators in the app ("Add creators"); they show up here after a sync.</p>
+<p class="notice warn">Pick {{ service.label }} creators in the app ("Add creators"); they show up here after a sync.</p>
 {% else %}
-<p class="muted">{{ service.label }} follows come from your {{ service.label }} account and refresh in the app.</p>
+<p class="notice warn">{{ service.label }} follows come from your {{ service.label }} account and refresh in the app.</p>
 {% endif %}
-<section class="card">
-  {% if rows.is_empty() %}
-  <p class="muted">No {{ service.label }} channels yet.</p>
-  {% else %}
-  <table class="list">
-    <thead><tr><th></th><th>Channel</th><th></th></tr></thead>
-    <tbody>
+{% if rows.is_empty() %}
+<div class="empty-state">
+  {% call icons::icon("channels") %}{% endcall %}
+  <h2>No {{ service.label }} channels yet</h2>
+  <p>Channels you follow on any of your devices show up here.</p>
+</div>
+{% else %}
+<section class="section-list">
+  <div class="panel-header">
+    <div class="panel-title"><h2>{{ service.label }} channels <span class="count">{{ rows.len() }}</span></h2></div>
+    <p class="hint">Starred channels are checked more often and come first.</p>
+  </div>
+  <ul class="channel-grid">
     {% for r in rows %}{% include "sub_row.html" %}{% endfor %}
-    </tbody>
-  </table>
-  {% endif %}
+  </ul>
 </section>
+{% endif %}
 {% endblock %}

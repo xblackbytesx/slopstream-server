@@ -1,42 +1,71 @@
 {% extends "base.html" %}
+{%- import "icons.html" as icons -%}
 {% block title %}Devices · Slopstream{% endblock %}
 {% block nav %}{% include "nav.html" %}{% endblock %}
 {% block content %}
-<h1>Devices</h1>
-{% if paired.is_some() %}<p class="ok">Paired. The device starts syncing now.</p>{% endif %}
-<section class="card">
-  <h2>Connect a device</h2>
-  <p>In the app: Settings, Sync server, enter <code>{{ server }}</code>. The device shows a code; type it on <a href="/pair">the pairing page</a>.</p>
-  <p class="hint">On a phone you can also paste a token made below.</p>
-</section>
-<section class="card">
-  <h2>Playing on a TV</h2>
-  <p>A <strong>player</strong> takes videos from your other devices while Slopstream is open on it: Play on, in a video's menu or the player. TVs start as players; turn it on or off here or in the device's own settings. Set a player to <strong>Everyone</strong> to let the whole house send to it; their progress stays in their own library.</p>
-</section>
-<section class="card">
-  <h2>Your devices</h2>
-  {% if tokens.is_empty() %}
-  <p class="muted">No devices yet.</p>
-  {% else %}
-  <table class="list">
-    <thead><tr><th>Device</th><th>Since</th><th>Last sync</th><th>Player</th><th>Play on it</th><th></th></tr></thead>
-    <tbody>
-    {% for t in tokens %}
-      <tr id="token-{{ t.id }}">
-        <td>{{ t.label }}{% if !t.paired %} <span class="badge">token</span>{% endif %}{% if t.open %} <span class="badge ok">open now</span>{% endif %}</td><td>{{ t.created }}</td><td>{{ t.last_used }}</td>
-        <td><form method="post" action="/devices/tokens/{{ t.id }}/player" class="inline"><input type="hidden" name="player" value="{% if t.player %}false{% else %}true{% endif %}"><button type="submit" class="small{% if t.player %} on{% endif %}" title="{% if t.player %}Stop taking videos from other devices{% else %}Take videos from other devices while Slopstream is open on it{% endif %}">{% if t.player %}Player{% else %}Not a player{% endif %}</button></form></td>
-        <td>{% if t.player %}<form method="post" action="/devices/tokens/{{ t.id }}/shared" class="inline"><input type="hidden" name="shared" value="{% if t.shared %}false{% else %}true{% endif %}"><button type="submit" class="small" title="{% if t.shared %}Only your own devices can play on it{% else %}Everyone in the house can send videos to it{% endif %}">{% if t.shared %}Everyone{% else %}Only you{% endif %}</button></form>{% endif %}</td>
-        <td class="actions"><form method="post" action="/devices/tokens/{{ t.id }}/revoke" hx-post="/devices/tokens/{{ t.id }}/revoke" hx-target="#token-{{ t.id }}" hx-swap="outerHTML" hx-confirm="Disconnect {{ t.label }}? It keeps its library but stops syncing."><button type="submit" class="danger small">Disconnect</button></form></td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% endif %}
-  <div id="new-token">
-    <form method="post" action="/devices/tokens" hx-post="/devices/tokens" hx-target="#new-token" class="inline">
-      <input type="text" name="label" placeholder="Token for… (e.g. Pixel 9)" maxlength="60" required>
-      <button type="submit">Create token</button>
-    </form>
+<header class="page-header">
+  <div class="page-title">
+    <p class="eyebrow">Account</p>
+    <h1>Devices</h1>
+    <p class="lede">Every phone and TV that syncs your library. Disconnecting one stops its syncing; it keeps what it has.</p>
   </div>
-</section>
+  <div class="page-actions"><a class="button primary" href="/pair">{% call icons::icon("pair") %}{% endcall %}Pair a device</a></div>
+</header>
+{% if paired.is_some() %}<p class="notice ok">Paired. The device starts syncing now.</p>{% endif %}
+<div class="with-aside">
+  <div class="main-column">
+    <section class="panel flush">
+      <div class="panel-header">
+        <div class="panel-title"><h2>Your devices <span class="count">{{ tokens.len() }}</span></h2></div>
+      </div>
+      {% if tokens.is_empty() %}
+      <p class="empty">No devices yet. Pair one, or make a token below.</p>
+      {% else %}
+      <ul class="rows device-list">
+      {% for t in tokens %}
+        <li id="token-{{ t.id }}">
+          <span class="thing-icon{% if t.open %} on{% endif %}" aria-hidden="true">{% if t.player %}{% call icons::icon("tv") %}{% endcall %}{% else %}{% call icons::icon("phone") %}{% endcall %}{% endif %}</span>
+          <div class="row-main">
+            <span class="row-title">{{ t.label }}<span class="tags">{% if t.open %}<span class="badge ok"><span class="status on"></span>Open now</span>{% endif %}{% if !t.paired %}<span class="badge">Token</span>{% endif %}{% if t.player && t.shared %}<span class="badge accent">Whole house</span>{% endif %}</span></span>
+            <dl class="facts meta"><div><dt>Since</dt><dd>{{ t.created }}</dd></div><div><dt>Last sync</dt><dd>{{ t.last_used }}</dd></div></dl>
+          </div>
+          <div class="device-controls">
+            <form method="post" action="/devices/tokens/{{ t.id }}/player"><input type="hidden" name="player" value="{% if t.player %}false{% else %}true{% endif %}"><button type="submit" class="switch compact quiet" aria-pressed="{{ t.player }}" title="{% if t.player %}Stop taking videos from other devices{% else %}Take videos from other devices while Slopstream is open on it{% endif %}">Player</button></form>
+            {% if t.player %}<form method="post" action="/devices/tokens/{{ t.id }}/shared"><input type="hidden" name="shared" value="{% if t.shared %}false{% else %}true{% endif %}"><button type="submit" class="switch compact quiet" aria-pressed="{{ t.shared }}" title="{% if t.shared %}Only your own devices can play on it{% else %}Everyone in the house can send videos to it{% endif %}">Everyone</button></form>{% endif %}
+            <form method="post" action="/devices/tokens/{{ t.id }}/revoke" hx-post="/devices/tokens/{{ t.id }}/revoke" hx-target="#token-{{ t.id }}" hx-swap="outerHTML" hx-confirm="Disconnect {{ t.label }}? It keeps its library but stops syncing."><button type="submit" class="compact quiet danger">Disconnect</button></form>
+          </div>
+        </li>
+      {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+    <section class="panel accent-panel">
+      <div class="panel-title">
+        <h2>Make a token</h2>
+        <p class="hint">Instead of pairing: paste a token into the app (Settings, Sync server). It is shown once.</p>
+      </div>
+      <div id="new-token">
+        <form method="post" action="/devices/tokens" hx-post="/devices/tokens" hx-target="#new-token" class="field-row">
+          <input type="text" name="label" placeholder="Name it, e.g. Pixel 9" maxlength="60" required aria-label="Device name">
+          <button type="submit">{% call icons::icon("plus") %}{% endcall %}Create token</button>
+        </form>
+      </div>
+    </section>
+  </div>
+  <aside class="side-column">
+    <section class="panel">
+      <h2>Connect a device</h2>
+      <ol class="steps">
+        <li><strong>In the app, open Settings, Sync server</strong><span class="hint">On a phone or a TV.</span></li>
+        <li><strong>Enter this server's address</strong><div class="copy-line"><code id="server-address">{{ server }}</code><button type="button" class="compact" data-copy="#server-address">Copy</button></div></li>
+        <li><strong>Type the code it shows</strong><span class="hint">On <a href="/pair">the pairing page</a>, while logged in as you.</span></li>
+      </ol>
+    </section>
+    <section class="panel">
+      <h2>Playing on a TV</h2>
+      <p class="hint">A <strong>player</strong> takes videos from your other devices while Slopstream is open on it: Play on, in a video's menu or the player. TVs start as players.</p>
+      <p class="hint">Switch on <strong>Everyone</strong> to let the whole house send to it; their progress stays in their own library.</p>
+    </section>
+  </aside>
+</div>
 {% endblock %}

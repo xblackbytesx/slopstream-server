@@ -134,6 +134,46 @@ Settled 2026-10-23 (plan approved by the owner; do not reopen):
   from the app's catalog; the website lists them but does not add them.
 - Thumbnails load from the hosts the app uses (CSP `img-src`).
 
+### Website design system (0.6.0, 2026-12-10, the owner's request)
+
+The website is a management interface and the person's account home, not a
+player (nothing plays here; a player may be asked for later). Its design
+follows Converge's console structure and CDRack's polish, in Slopstream's
+own identity from the app: dark-first, the app's teal (`#5eead4`) and
+near-black canvas, and its play-and-waves mark (`templates/logo.html`, the
+launcher icon's paths on its dark tile).
+
+- **One stylesheet** (`static/app.css`), layers `reset, tokens, base,
+  shell, components, library`. Color roles are oklch `light-dark()` tokens
+  (the system picks the theme), tints are `color-mix`; teal `--accent` for
+  brand, focus and the current page, sky `--accent-2` only in gradients;
+  `--good`, `--caution`, `--danger` only for state; one mark color per
+  service (`.svc.yt`, `.fp`, `.sp`) beside its name. Semantic classes, no
+  utility classes, rem scales, logical properties, nothing external.
+- **Shell** (`nav.html`): a sidebar grouped Library / Account / Admin, with
+  the account and log out at its foot; below 60rem it is a `popover` sheet
+  opened from a top bar (no script). The stylesheet's only media queries
+  are the shell's. Icons are one askama macro (`templates/icons.html`).
+- **Home** (`/`, `web/home.rs`; it used to redirect to Subscriptions): a
+  greeting, figures that link to their pages (channels, Watch later, in
+  progress, devices), "Where you left off" (unfinished videos across
+  services), and devices and sign-ins at a glance. With no device yet it
+  shows the three connect steps.
+- **Pages** use `.page-header` (eyebrow, `h1`, lede, actions), `.panel`
+  (`.flush`, `.accent-panel` for "create"), `.service-tabs` (a segmented
+  control), `.channel-grid` cards with a star toggle (`aria-pressed`),
+  `.video-grid` cards with the progress bar on the picture, `.rows` for
+  devices and people, `.switch` buttons (`aria-pressed`) for Player and
+  Everyone, `.steps`, `.stats`, `.empty-state`, `.notice`, `.callout`.
+- Dates in lists read as "3 h ago"; tables are gone (cards and rows wrap
+  intrinsically). Errors are `.notice.error` in `#flash` and send
+  `hx-push-url: false`; `data-confirm` listens in the capture phase (a
+  bubbling listener ran after hx-boost had sent the form).
+- **Checked** in headless Chromium: every page at 360 and 1280 px, light
+  and dark, none wider than the viewport, no console errors; a refused
+  form keeps its address, Cancel on a confirm keeps the row, the star
+  toggles in place.
+
 ### Feeds (0.2.0, decided 2026-10-24; app decision 19)
 
 - **Lists only.** The server fetches what channels uploaded, never streams:
@@ -285,13 +325,14 @@ Services and a registered web receiver that cannot run the app's player):
 
 ## README pictures
 
-`make screenshots` (2026-12-02): runs the app repo's `make showcase` (`../slopstream`), then a
+`make screenshots` (2026-12-02; Home, Services and two phone shots added 2026-12-10, the
+hero's laptop now shows Home): runs the app repo's `make showcase` (`../slopstream`), then a
 throwaway server and Postgres (`docker/docker-compose-screenshots.yml`, feeds off) that
 `demo/screenshots.py` seeds through the website and `/api/v1/sync` with the app's demo
 channels, photographs (`docs/screenshots/web-*.png`) and draws `hero.png` from
 (`demo/hero.html`: the website on a laptop, the app on a phone). Pictures are answered from
-the app's `demo/.cache`, never the network. Table action cells stay table cells
-(`td.actions` as flex broke the row borders).
+the app's `demo/.cache`, never the network. The seed needs a fresh database (it creates the
+devices again on every run).
 
 ## Deployment rules
 

@@ -70,12 +70,16 @@ def set_device(token: str, body: dict) -> None:
     urllib.request.urlopen(req, timeout=30).close()
 
 
-def seed(page) -> None:
+def login(page) -> None:
     page.goto(f"{URL}/login")
     page.fill("input[name=email]", EMAIL)
     page.fill("input[name=password]", PASSWORD)
     page.click("button[type=submit]")
     page.wait_for_url(lambda u: "/login" not in u)
+
+
+def seed(page) -> None:
+    login(page)
 
     page.goto(f"{URL}/settings")
     page.fill("input[name=name]", "Alex")
@@ -95,7 +99,7 @@ def seed(page) -> None:
         set_device(token(tv), {"player": True})
     # The living room TV takes videos from the whole house.
     page.goto(f"{URL}/devices")
-    page.locator("tr", has_text="Living room TV").locator("form[action$='/shared'] button").click()
+    page.locator("li", has_text="Living room TV").locator("form[action$='/shared'] button").click()
     page.wait_for_load_state("networkidle")
 
     now = int(time.time() * 1000)
@@ -143,20 +147,39 @@ def _ms(iso: str) -> int:
 
 def shots(page) -> None:
     SHOTS.mkdir(parents=True, exist_ok=True)
-    for name, path in [("subscriptions", "/subscriptions"), ("watch-later", "/watch-later"),
-                       ("history", "/history"), ("devices", "/devices")]:
-        page.goto(URL + path)
-        page.wait_for_load_state("networkidle")
-        page.evaluate("Promise.all([...document.images].map(i => i.decode().catch(() => {})))")
-        page.screenshot(path=SHOTS / f"web-{name}.png")
-        print(f"wrote {SHOTS / f'web-{name}.png'}")
+    for name, path in [("home", "/"), ("subscriptions", "/subscriptions"), ("watch-later", "/watch-later"),
+                       ("history", "/history"), ("devices", "/devices"), ("services", "/services")]:
+        shoot(page, path, f"web-{name}.png")
+
+
+def phone_shots(browser) -> None:
+    """The website on a phone: Home, and the menu open over it."""
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=3, is_mobile=True,
+                              has_touch=True, color_scheme="dark", locale="en-US", timezone_id="Europe/Amsterdam")
+    ctx.route("**/*", lambda route: serve_pictures(route) if route.request.resource_type == "image" else route.continue_())
+    page = ctx.new_page()
+    login(page)
+    shoot(page, "/", "web-phone-home.png")
+    page.click("button[popovertarget=sidebar]")
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "web-phone-menu.png")
+    print(f"wrote {SHOTS / 'web-phone-menu.png'}")
+    ctx.close()
+
+
+def shoot(page, path: str, name: str) -> None:
+    page.goto(URL + path)
+    page.wait_for_load_state("networkidle")
+    page.evaluate("Promise.all([...document.images].map(i => i.decode().catch(() => {})))")
+    page.screenshot(path=SHOTS / name)
+    print(f"wrote {SHOTS / name}")
 
 
 def hero() -> None:
     phone = APP / "docs" / "screenshots" / "phone-videos.png"
     if not phone.exists():
         sys.exit(f"no {phone}: run `make showcase` in the app repo first")
-    laptop = SHOTS / "web-watch-later.png"
+    laptop = SHOTS / "web-home.png"
     q = f"?laptop={laptop.as_uri()}&phone={phone.as_uri()}"
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=CHROMIUM_ARGS)
@@ -181,6 +204,7 @@ def main() -> None:
         page = ctx.new_page()
         seed(page)
         shots(page)
+        phone_shots(browser)
         browser.close()
     hero()
 

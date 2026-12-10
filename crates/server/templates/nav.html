@@ -1,15 +1,37 @@
-<header class="nav">
-  <a class="brand" href="/">Slopstream</a>
-  <nav>
-    <a href="/subscriptions" class="{{ nav.on("subscriptions") }}">Subscriptions</a>
-    <a href="/watch-later" class="{{ nav.on("watch-later") }}">Watch later</a>
-    <a href="/history" class="{{ nav.on("history") }}">History</a>
-    <a href="/services" class="{{ nav.on("services") }}">Services</a>
-    <a href="/devices" class="{{ nav.on("devices") }}">Devices</a>
-    {% if nav.admin %}<a href="/admin/users" class="{{ nav.on("admin") }}">Admin</a>{% endif %}
-  </nav>
-  <div class="who">
-    <a href="/settings" class="{{ nav.on("settings") }}">{{ nav.label }}</a>
-    <form method="post" action="/logout"><button type="submit" class="link">Log out</button></form>
-  </div>
+{# The app shell. One nav for every width: a sidebar from 60rem up, a
+   popover sheet under a top bar below that (popover: no script). #}
+{%- import "icons.html" as icons -%}
+<header class="topbar">
+  <a class="brand" href="/">{% include "logo.html" %}<span>Slopstream</span></a>
+  <button type="button" class="icon-button" popovertarget="sidebar" aria-label="Menu">{% call icons::icon("menu") %}{% endcall %}</button>
 </header>
+<nav id="sidebar" class="sidebar" popover aria-label="Sections">
+  <div class="sidebar-head">
+    <a class="brand" href="/">{% include "logo.html" %}<span>Slopstream</span></a>
+    <button type="button" class="icon-button close" popovertarget="sidebar" popovertargetaction="hide" aria-label="Close menu">{% call icons::icon("close") %}{% endcall %}</button>
+  </div>
+  <div class="nav-group">
+    <a href="/" aria-current="{{ nav.on("home") }}">{% call icons::icon("home") %}{% endcall %}Home</a>
+  </div>
+  <div class="nav-group">
+    <p class="nav-heading">Library</p>
+    <a href="/subscriptions" aria-current="{{ nav.on("subscriptions") }}">{% call icons::icon("channels") %}{% endcall %}Subscriptions</a>
+    <a href="/watch-later" aria-current="{{ nav.on("watch-later") }}">{% call icons::icon("later") %}{% endcall %}Watch later</a>
+    <a href="/history" aria-current="{{ nav.on("history") }}">{% call icons::icon("history") %}{% endcall %}History</a>
+  </div>
+  <div class="nav-group">
+    <p class="nav-heading">Account</p>
+    <a href="/services" aria-current="{{ nav.on("services") }}">{% call icons::icon("services") %}{% endcall %}Services</a>
+    <a href="/devices" aria-current="{{ nav.on("devices") }}">{% call icons::icon("devices") %}{% endcall %}Devices</a>
+  </div>
+  {% if nav.admin %}
+  <div class="nav-group">
+    <p class="nav-heading">Admin</p>
+    <a href="/admin/users" aria-current="{{ nav.on("admin") }}">{% call icons::icon("people") %}{% endcall %}People</a>
+  </div>
+  {% endif %}
+  <div class="account">
+    <a class="account-link" href="/settings" aria-current="{{ nav.on("settings") }}"><span class="avatar" aria-hidden="true">{{ nav.initial() }}</span><span class="account-name">{{ nav.label }}<span class="account-role">{% if nav.admin %}Admin{% else %}Member{% endif %} · Settings</span></span></a>
+    <form method="post" action="/logout"><button type="submit" class="icon-button" aria-label="Log out" title="Log out">{% call icons::icon("logout") %}{% endcall %}</button></form>
+  </div>
+</nav>

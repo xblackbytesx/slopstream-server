@@ -73,11 +73,14 @@ impl<E: Into<ApiError>> From<E> for WebError {
 impl IntoResponse for WebError {
     fn into_response(self) -> Response {
         let (status, msg) = self.0.parts();
-        let body = format!("<p class=\"error\" role=\"alert\">{}</p>", escape(&msg));
+        let body = format!("<p class=\"notice error\" role=\"alert\">{}</p>", escape(&msg));
         let mut r = (status, axum::response::Html(body)).into_response();
         let h = r.headers_mut();
         h.insert("hx-retarget", HeaderValue::from_static("#flash"));
         h.insert("hx-reswap", HeaderValue::from_static("innerHTML"));
+        // A refused boosted form must not leave its POST address in the
+        // address bar: a reload or Back would ask for a POST-only route.
+        h.insert("hx-push-url", HeaderValue::from_static("false"));
         r
     }
 }

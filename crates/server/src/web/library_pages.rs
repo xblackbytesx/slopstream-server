@@ -12,7 +12,7 @@ use slopstream_core::services::{self, Service};
 use slopstream_core::wire::{Subscription, WatchLater, WatchState};
 
 use super::session::WebUser;
-use super::{Nav, Tab, html, is_htmx, local_time_ms, service, tabs};
+use super::{Nav, Tab, html, is_htmx, service, tabs};
 use crate::AppState;
 use crate::error::{ApiError, WebError};
 use crate::library::{self, WEB_DEVICE};
@@ -175,14 +175,24 @@ pub async fn unfollow(State(st): State<AppState>, user: WebUser, headers: Header
     gone(&headers, "/subscriptions", svc)
 }
 
-fn ago(t: chrono::DateTime<chrono::Utc>) -> String {
+pub(super) fn ago(t: chrono::DateTime<chrono::Utc>) -> String {
     let min = (chrono::Utc::now() - t).num_minutes();
     match min {
         ..1 => "just now".into(),
         1..60 => format!("{min} min ago"),
         60..1440 => format!("{} h ago", min / 60),
-        _ => format!("{} days ago", min / 1440),
+        1440..2880 => "yesterday".into(),
+        2880..43200 => format!("{} days ago", min / 1440),
+        _ => format!("{} months ago", min / 43200),
     }
+}
+
+/// Epoch milliseconds, as how long ago; empty when unknown (0).
+pub(super) fn ago_ms(ms: i64) -> String {
+    if ms <= 0 {
+        return String::new();
+    }
+    chrono::DateTime::from_timestamp_millis(ms).map(ago).unwrap_or_default()
 }
 
 /// HTMX removes the row with an empty swap; a plain form goes back.
@@ -217,6 +227,9 @@ struct VideosPage {
     /// The page's own path, for the service tabs.
     base: &'static str,
     heading: &'static str,
+    lede: &'static str,
+    /// The empty state's icon (icons.html).
+    icon: &'static str,
     empty: &'static str,
     remove_label: &'static str,
     rows: Vec<VideoRow>,
@@ -228,7 +241,7 @@ pub async fn watch_later(State(st): State<AppState>, user: WebUser, Query(q): Qu
     let rows = rows
         .into_iter()
         .map(|r| VideoRow {
-            when: local_time_ms(r.published_at, user.tz),
+            when: ago_ms(r.published_at),
             source: r.source,
             remote_id: r.remote_id,
             title: r.title,
@@ -245,6 +258,8 @@ pub async fn watch_later(State(st): State<AppState>, user: WebUser, Query(q): Qu
         page: "watch-later",
         base: "/watch-later",
         heading: "Watch later",
+        lede: "Saved on any device, waiting on all of them. Clear out what you no longer want to see.",
+        icon: "later",
         empty: "Nothing saved for later. Long-press a video in the app to add it.",
         remove_label: "Remove",
         rows,
@@ -257,7 +272,7 @@ pub async fn history(State(st): State<AppState>, user: WebUser, Query(q): Query<
     let rows = rows
         .into_iter()
         .map(|r| VideoRow {
-            when: local_time_ms(r.updated_at, user.tz),
+            when: format!("watched {}", ago_ms(r.updated_at)),
             progress: (r.duration_ms > 0).then(|| ((r.position_ms.min(r.duration_ms) * 100) / r.duration_ms) as u8),
             watched: r.watched,
             title: r.title.unwrap_or_else(|| r.remote_id.clone()),
@@ -274,6 +289,8 @@ pub async fn history(State(st): State<AppState>, user: WebUser, Query(q): Query<
         page: "history",
         base: "/history",
         heading: "History",
+        lede: "What you watched and how far you got, newest first. Forget one and every device shows it unwatched.",
+        icon: "history",
         empty: "Nothing watched yet on a synced device.",
         remove_label: "Forget",
         rows,

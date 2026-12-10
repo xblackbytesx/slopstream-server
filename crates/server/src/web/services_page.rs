@@ -24,7 +24,7 @@ pub struct ServiceRow {
     pub label: &'static str,
     pub cookie: &'static str,
     /// None: no session stored.
-    pub status: Option<&'static str>,
+    pub status: Option<Status>,
     pub username: Option<String>,
     pub checked: Option<String>,
 }
@@ -43,29 +43,48 @@ pub struct NoticeQuery {
     service: Option<String>,
 }
 
-fn label(s: SessionStatus) -> &'static str {
+/// A stored session's state, as a badge (`short`, colored by `tone`) and a line.
+pub struct Status {
+    pub short: &'static str,
+    pub detail: &'static str,
+    /// The badge class: `ok`, `warn` or `accent`.
+    pub tone: &'static str,
+}
+
+fn status(s: SessionStatus) -> Status {
     match s {
-        SessionStatus::Ok => "Signed in",
-        SessionStatus::Expired => "Expired: sign in again",
-        SessionStatus::Unchecked => "Stored, not checked by the server",
+        SessionStatus::Ok => {
+            Status { short: "Signed in", detail: "Every device of yours uses this sign-in.", tone: "ok" }
+        }
+        SessionStatus::Expired => {
+            Status { short: "Expired", detail: "Sign in again in the app, or paste a new session.", tone: "warn" }
+        }
+        SessionStatus::Unchecked => {
+            Status { short: "Not checked", detail: "Stored; the server could not check it yet.", tone: "accent" }
+        }
     }
 }
 
-pub async fn page(State(st): State<AppState>, user: WebUser, Query(q): Query<NoticeQuery>) -> Page {
+/// The person's sessions, one row per service that has them (also on Home).
+pub async fn rows(st: &AppState, user: &WebUser) -> Result<Vec<ServiceRow>, ApiError> {
     let stored = sessions::summaries(&st.pool, user.id).await?;
-    let rows = services::with_sessions()
+    Ok(services::with_sessions()
         .map(|svc| {
             let s = stored.iter().find(|s| s.source == svc.key);
             ServiceRow {
                 key: svc.key,
                 label: svc.label,
                 cookie: svc.site.map(|s| s.session_cookie).unwrap_or(""),
-                status: s.map(|s| label(s.status.0)),
+                status: s.map(|s| status(s.status.0)),
                 username: s.and_then(|s| s.username.clone()),
                 checked: s.and_then(|s| s.checked_at).map(|t| local_day(t, user.tz)),
             }
         })
-        .collect();
+        .collect())
+}
+
+pub async fn page(State(st): State<AppState>, user: WebUser, Query(q): Query<NoticeQuery>) -> Page {
+    let rows = rows(&st, &user).await?;
     let svc = q.service.as_deref().and_then(services::by_key).map(|s| s.label).unwrap_or("The service");
     let notice = match q.done.as_deref() {
         Some("saved") => Some(format!("{svc}: saved. Your devices pick it up on their next sync.")),

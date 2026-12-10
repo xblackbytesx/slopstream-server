@@ -7,6 +7,7 @@
 
 mod admin;
 mod devices;
+mod home;
 mod library_pages;
 mod pages;
 mod services_page;
@@ -29,7 +30,7 @@ use session::WebUser;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/", get(|| async { axum::response::Redirect::to("/subscriptions") }))
+        .route("/", get(home::page))
         .route("/subscriptions", get(library_pages::subscriptions))
         .route("/subscriptions/add", post(library_pages::follow))
         .route("/subscriptions/favorite", post(library_pages::favorite))
@@ -141,8 +142,9 @@ async fn error_page(resp: Response) -> Response {
     let page = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
          content=\"width=device-width, initial-scale=1\"><title>Slopstream</title><link rel=\"stylesheet\" \
-         href=\"/static/app.css\"></head><body><main class=\"narrow\"><section class=\"card\">{fragment}\
-         <p>Use your browser's back button, or <a href=\"/\">start over</a>.</p></section></main></body></html>"
+         href=\"/static/app.css\"></head><body><main class=\"page auth\"><section class=\"panel auth-panel\">\
+         <h1 class=\"wordmark\">Slopstream</h1>{fragment}<p class=\"hint\">Use your browser's back button, or \
+         <a href=\"/\">start over</a>.</p></section></main></body></html>"
     );
     (status, axum::response::Html(page)).into_response()
 }
@@ -159,10 +161,20 @@ impl Nav {
         Nav { label: u.label().to_string(), admin: u.is_admin(), active }
     }
 
-    /// `class="active"` for the current section's link.
+    /// `aria-current` for a section's link: `page` on the current one.
     pub fn on(&self, section: &str) -> &'static str {
-        if self.active == section { "active" } else { "" }
+        if self.active == section { "page" } else { "false" }
     }
+
+    /// The avatar's letter.
+    pub fn initial(&self) -> String {
+        initial(&self.label)
+    }
+}
+
+/// The first letter of a name, for an avatar.
+pub fn initial(name: &str) -> String {
+    name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into())
 }
 
 /// One service tab. Services stay apart here as in the app.
@@ -201,11 +213,4 @@ pub fn base_url(headers: &HeaderMap, secure: bool) -> String {
 /// A date in the viewer's time zone.
 pub fn local_day(t: chrono::DateTime<chrono::Utc>, tz: chrono_tz::Tz) -> String {
     t.with_timezone(&tz).format("%Y-%m-%d").to_string()
-}
-
-/// Epoch milliseconds as a local date and time.
-pub fn local_time_ms(ms: i64, tz: chrono_tz::Tz) -> String {
-    chrono::DateTime::from_timestamp_millis(ms)
-        .map(|t| t.with_timezone(&tz).format("%Y-%m-%d %H:%M").to_string())
-        .unwrap_or_default()
 }

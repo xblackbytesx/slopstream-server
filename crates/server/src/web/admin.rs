@@ -37,6 +37,7 @@ struct UserRow {
     created: String,
     disabled: bool,
     me: bool,
+    initial: String,
 }
 
 struct InviteRow {
@@ -64,6 +65,7 @@ pub async fn users(State(st): State<AppState>, AdminUser(me): AdminUser) -> Page
         .map(|r| UserRow {
             id: r.id,
             me: r.id == me.id,
+            initial: super::initial(if r.display_name.is_empty() { &r.email } else { &r.display_name }),
             email: r.email,
             name: r.display_name,
             admin: r.role == "admin",

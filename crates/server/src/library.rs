@@ -449,6 +449,23 @@ pub async fn list<T: Stored>(pool: &PgPool, user: Uuid, source: &str, order: &st
     rows.iter().map(T::read).collect()
 }
 
+/// A person's newest rows across services, `filter` a fixed SQL condition.
+pub async fn recent<T: Stored>(
+    pool: &PgPool,
+    user: Uuid,
+    filter: &'static str,
+    order: &'static str,
+    limit: i64,
+) -> Result<Vec<T>, sqlx::Error> {
+    let sql = format!(
+        "SELECT {} FROM {} WHERE user_id = $1 AND deleted_at IS NULL AND {filter} ORDER BY {order} LIMIT $2",
+        columns::<T>(),
+        T::TABLE
+    );
+    let rows = sqlx::query(&sql).bind(user).bind(limit).fetch_all(pool).await?;
+    rows.iter().map(T::read).collect()
+}
+
 pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
