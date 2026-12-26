@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{%- import "icons.html" as icons -%}
+{% block title %}Playlists · {{ service.label }} · Slopstream{% endblock %}
+{% block nav %}{% include "nav.html" %}{% endblock %}
+{% block content %}
+<header class="page-header">
+  <div class="page-title">
+    <p class="eyebrow">Library</p>
+    <h1>Playlists</h1>
+    <p class="lede">Yours, on all your devices. Playlists made by a channel are on its page in the app.</p>
+  </div>
+</header>
+{% include "tabs.html" %}
+<section class="panel accent-panel">
+  <form class="field-row" method="post" action="/playlists/create">
+    <input type="hidden" name="source" value="{{ service.key }}">
+    <input name="title" required maxlength="100" autocomplete="off" placeholder="Name of a new playlist" aria-label="Name of a new playlist">
+    <button type="submit" class="primary">{% call icons::icon("plus") %}{% endcall %}Create playlist</button>
+  </form>
+</section>
+<ul class="video-grid">
+  {% for l in lists %}
+  <li class="video">
+    <a class="playlist" href="/playlists/{{ l.id }}?service={{ service.key }}">
+      <div class="video-thumb">
+        {% if let Some(t) = l.thumbnail_url %}<img src="{{ t }}" alt="" loading="lazy" width="320" height="180">{% endif %}
+        <span class="badge">{% if l.favorites %}{% call icons::icon("heart") %}{% endcall %}{% else %}{% call icons::icon("playlist") %}{% endcall %}{% endif %}{{ l.videos }}<span class="visually-hidden"> videos</span></span>
+      </div>
+      <span class="video-title">{{ l.title }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}

@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 use axum::http::StatusCode;
 use common::{Db, Device, FIXTURE_CHANNEL};
 use slopstream_core::feeds::{ChannelFeed, FeedItem};
-use slopstream_core::wire::{FeedRefresh, FeedRequest, FeedResponse, PROTOCOL, SessionPut, Subscription};
+use slopstream_core::wire::{FeedRefresh, FeedRequest, FeedResponse, PROTOCOL, RowKey, SessionPut, Subscription};
 use slopstream_server::auth::Role;
 use slopstream_server::{feeds, library};
 use uuid::Uuid;
@@ -193,9 +193,11 @@ async fn unfollowed_channels_go_after_a_week() {
     let sam = db.person("sam@example.com", Role::Admin).await;
     follow(&db, sam, "yt", FIXTURE_CHANNEL).await;
     feeds::run_once(&db.state()).await.unwrap();
-    library::edit::<Subscription>(&db.pool, sam, "yt", FIXTURE_CHANNEL, |r, now| r.deleted_at = Some(now))
-        .await
-        .unwrap();
+    library::edit::<Subscription>(&db.pool, sam, &RowKey::new("yt", FIXTURE_CHANNEL), |r, now| {
+        r.deleted_at = Some(now)
+    })
+    .await
+    .unwrap();
     feeds::reconcile(&db.pool).await.unwrap();
     let marked: bool =
         sqlx::query_scalar("SELECT unfollowed_at IS NOT NULL FROM feed_channels").fetch_one(&db.pool).await.unwrap();

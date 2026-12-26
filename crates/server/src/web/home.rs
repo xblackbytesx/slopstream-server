@@ -7,7 +7,7 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Response;
 use chrono::Timelike;
-use slopstream_core::wire::WatchState;
+use slopstream_core::wire::{FAVORITES, WatchState};
 
 use super::devices::{self, TokenRow};
 use super::library_pages::ago_ms;
@@ -25,6 +25,8 @@ pub struct Counts {
     pub channels: i64,
     pub favorites: i64,
     pub later: i64,
+    pub playlists: i64,
+    pub favorite_videos: i64,
     /// Started, not finished.
     pub started: i64,
     pub watched: i64,
@@ -54,15 +56,18 @@ struct HomePage {
 }
 
 pub async fn page(State(st): State<AppState>, user: WebUser, headers: HeaderMap) -> Result<Response, WebError> {
-    let (channels, favorites, later, started, watched): (i64, i64, i64, i64, i64) = sqlx::query_as(
+    let (channels, favorites, later, started, watched, playlists, favorite_videos): (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT
            (SELECT count(*) FROM subscriptions WHERE user_id = $1 AND deleted_at IS NULL),
            (SELECT count(*) FROM subscriptions WHERE user_id = $1 AND deleted_at IS NULL AND favorite),
            (SELECT count(*) FROM watch_later WHERE user_id = $1 AND deleted_at IS NULL),
            (SELECT count(*) FROM watch_state WHERE user_id = $1 AND deleted_at IS NULL AND NOT watched AND position_ms > 0),
-           (SELECT count(*) FROM watch_state WHERE user_id = $1 AND deleted_at IS NULL AND watched)",
+           (SELECT count(*) FROM watch_state WHERE user_id = $1 AND deleted_at IS NULL AND watched),
+           (SELECT count(*) FROM playlists WHERE user_id = $1 AND deleted_at IS NULL),
+           (SELECT count(*) FROM playlist_items WHERE user_id = $1 AND deleted_at IS NULL AND playlist_id = $2)",
     )
     .bind(user.id)
+    .bind(FAVORITES)
     .fetch_one(&st.pool)
     .await?;
     let recent =
@@ -94,7 +99,7 @@ pub async fn page(State(st): State<AppState>, user: WebUser, headers: HeaderMap)
         }
         .unwrap_or("there")
         .to_string(),
-        counts: Counts { channels, favorites, later, started, watched },
+        counts: Counts { channels, favorites, later, playlists, favorite_videos, started, watched },
         recent,
         open: devices.iter().filter(|d| d.open).count(),
         devices,

@@ -36,6 +36,10 @@ pub struct SyncRequest {
     pub watch_later: Vec<Change<WatchLater>>,
     #[serde(default)]
     pub watch_state: Vec<Change<WatchState>>,
+    #[serde(default)]
+    pub playlists: Vec<Change<Playlist>>,
+    #[serde(default)]
+    pub playlist_items: Vec<Change<PlaylistItem>>,
     /// Service key to the [`crate::fingerprint`] of the session the device
     /// holds. A session value is sent only when it differs.
     #[serde(default)]
@@ -70,6 +74,12 @@ pub struct SyncResponse {
     pub subscriptions: Vec<Synced<Subscription>>,
     pub watch_later: Vec<Synced<WatchLater>>,
     pub watch_state: Vec<Synced<WatchState>>,
+    /// Always written, empty or not: an app that finds the field missing knows
+    /// this server predates playlists, and keeps its own for later.
+    #[serde(default)]
+    pub playlists: Vec<Synced<Playlist>>,
+    #[serde(default)]
+    pub playlist_items: Vec<Synced<PlaylistItem>>,
     /// Every session this person keeps on the server, always the full list:
     /// a service missing here has no session (signed out everywhere).
     pub sessions: Vec<SessionInfo>,
@@ -135,6 +145,49 @@ pub struct WatchState {
     pub kind: Option<String>,
     pub updated_at: i64,
     /// Removed from history.
+    pub deleted_at: Option<i64>,
+    pub device_id: String,
+}
+
+/// The playlist every person has on every service: "Favorite videos". It has
+/// no [`Playlist`] row (nothing to rename or delete), only items, so two
+/// devices that both favorite a video offline mean the same list.
+pub const FAVORITES: &str = "favorites";
+
+/// A playlist the person made, on one service. Its videos are
+/// [`PlaylistItem`]s; those of a deleted playlist stay as they are and are
+/// not shown.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Playlist {
+    pub source: String,
+    /// Made by whoever created it (a UUID); never [`FAVORITES`].
+    pub remote_id: String,
+    pub title: String,
+    pub added_at: i64,
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+    pub device_id: String,
+}
+
+/// One video in one playlist, with what a tile shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistItem {
+    pub source: String,
+    /// A [`Playlist`]'s `remoteId`, or [`FAVORITES`].
+    pub playlist_id: String,
+    pub remote_id: String,
+    pub title: String,
+    pub channel_id: String,
+    pub channel_name: String,
+    pub thumbnail_url: Option<String>,
+    pub duration_sec: Option<i64>,
+    pub published_at: i64,
+    pub kind: String,
+    /// The playlist's order: newest first.
+    pub added_at: i64,
+    pub updated_at: i64,
     pub deleted_at: Option<i64>,
     pub device_id: String,
 }
@@ -365,10 +418,36 @@ fn key(source: &str, remote_id: &str) -> Result<(), Invalid> {
     text("remoteId", remote_id, MAX_ID, true)
 }
 
+/// What names a row within one person's table.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RowKey {
+    pub source: String,
+    /// Playlist items only: the same video can be in several playlists.
+    pub playlist_id: Option<String>,
+    pub remote_id: String,
+}
+
+impl RowKey {
+    pub fn new(source: &str, remote_id: &str) -> Self {
+        RowKey { source: source.into(), playlist_id: None, remote_id: remote_id.into() }
+    }
+    pub fn item(source: &str, playlist_id: &str, remote_id: &str) -> Self {
+        RowKey { source: source.into(), playlist_id: Some(playlist_id.into()), remote_id: remote_id.into() }
+    }
+}
+
+impl std::fmt::Display for RowKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.playlist_id {
+            Some(p) => write!(f, "{}:{p}:{}", self.source, self.remote_id),
+            None => write!(f, "{}:{}", self.source, self.remote_id),
+        }
+    }
+}
+
 /// A synced row: its identity, its clock and its checks.
 pub trait Row: Clone {
-    fn source(&self) -> &str;
-    fn remote_id(&self) -> &str;
+    fn key(&self) -> RowKey;
     fn updated_at(&self) -> i64;
     /// Puts the device's stamps on the server's clock: `updatedAt` (the
     /// conflict clock) is shifted, the other dates only capped at now. They
@@ -396,11 +475,8 @@ macro_rules! same_content_except_stamp {
 }
 
 impl Row for Subscription {
-    fn source(&self) -> &str {
-        &self.source
-    }
-    fn remote_id(&self) -> &str {
-        &self.remote_id
+    fn key(&self) -> RowKey {
+        RowKey::new(&self.source, &self.remote_id)
     }
     fn updated_at(&self) -> i64 {
         self.updated_at
@@ -426,11 +502,8 @@ impl Row for Subscription {
 }
 
 impl Row for WatchLater {
-    fn source(&self) -> &str {
-        &self.source
-    }
-    fn remote_id(&self) -> &str {
-        &self.remote_id
+    fn key(&self) -> RowKey {
+        RowKey::new(&self.source, &self.remote_id)
     }
     fn updated_at(&self) -> i64 {
         self.updated_at
@@ -459,11 +532,8 @@ impl Row for WatchLater {
 }
 
 impl Row for WatchState {
-    fn source(&self) -> &str {
-        &self.source
-    }
-    fn remote_id(&self) -> &str {
-        &self.remote_id
+    fn key(&self) -> RowKey {
+        RowKey::new(&self.source, &self.remote_id)
     }
     fn updated_at(&self) -> i64 {
         self.updated_at
@@ -492,6 +562,66 @@ impl Row for WatchState {
     same_content_except_stamp!();
 }
 
+impl Row for Playlist {
+    fn key(&self) -> RowKey {
+        RowKey::new(&self.source, &self.remote_id)
+    }
+    fn updated_at(&self) -> i64 {
+        self.updated_at
+    }
+    fn correct(&mut self, clock: &Clock) {
+        self.updated_at = clock.adjust(self.updated_at);
+        self.added_at = clock.cap(self.added_at);
+        self.deleted_at = self.deleted_at.map(|t| clock.cap(t));
+    }
+    fn stamp(&mut self, updated_at: i64, device_id: &str) {
+        self.updated_at = updated_at;
+        self.device_id = device_id.to_string();
+    }
+    fn validate(&self) -> Result<(), Invalid> {
+        key(&self.source, &self.remote_id)?;
+        if self.remote_id == FAVORITES {
+            return Err(Invalid(format!("{FAVORITES} is not a playlist of its own")));
+        }
+        text("title", &self.title, MAX_TEXT, true)?;
+        text("deviceId", &self.device_id, MAX_ID, false)?;
+        time("addedAt", self.added_at)?;
+        time("updatedAt", self.updated_at)
+    }
+    same_content_except_stamp!();
+}
+
+impl Row for PlaylistItem {
+    fn key(&self) -> RowKey {
+        RowKey::item(&self.source, &self.playlist_id, &self.remote_id)
+    }
+    fn updated_at(&self) -> i64 {
+        self.updated_at
+    }
+    fn correct(&mut self, clock: &Clock) {
+        self.updated_at = clock.adjust(self.updated_at);
+        self.added_at = clock.cap(self.added_at);
+        self.deleted_at = self.deleted_at.map(|t| clock.cap(t));
+    }
+    fn stamp(&mut self, updated_at: i64, device_id: &str) {
+        self.updated_at = updated_at;
+        self.device_id = device_id.to_string();
+    }
+    fn validate(&self) -> Result<(), Invalid> {
+        key(&self.source, &self.remote_id)?;
+        text("playlistId", &self.playlist_id, MAX_ID, true)?;
+        text("title", &self.title, MAX_TEXT, false)?;
+        text("channelId", &self.channel_id, MAX_ID, false)?;
+        text("channelName", &self.channel_name, MAX_TEXT, false)?;
+        opt("thumbnailUrl", &self.thumbnail_url, MAX_URL)?;
+        text("kind", &self.kind, 32, false)?;
+        text("deviceId", &self.device_id, MAX_ID, false)?;
+        time("addedAt", self.added_at)?;
+        time("updatedAt", self.updated_at)
+    }
+    same_content_except_stamp!();
+}
+
 impl SyncRequest {
     /// Every check that does not need the database. A bad row refuses the
     /// whole request: the device must not mark anything synced that was not
@@ -510,6 +640,8 @@ impl SyncRequest {
             ("subscriptions", self.subscriptions.len()),
             ("watchLater", self.watch_later.len()),
             ("watchState", self.watch_state.len()),
+            ("playlists", self.playlists.len()),
+            ("playlistItems", self.playlist_items.len()),
         ] {
             if n > MAX_CHANGES {
                 return Err(Invalid(format!("{name}: at most {MAX_CHANGES} changes per request")));
@@ -517,20 +649,24 @@ impl SyncRequest {
         }
         each(&self.subscriptions)?;
         each(&self.watch_later)?;
-        each(&self.watch_state)
+        each(&self.watch_state)?;
+        each(&self.playlists)?;
+        each(&self.playlist_items)
     }
 }
 
 fn each<T: Row>(changes: &[Change<T>]) -> Result<(), Invalid> {
     let mut seen = std::collections::HashSet::new();
     for c in changes {
-        c.row.validate().map_err(|e| Invalid(format!("{}:{}: {e}", c.row.source(), c.row.remote_id())))?;
+        let key = c.row.key();
+        c.row.validate().map_err(|e| Invalid(format!("{key}: {e}")))?;
         if c.base_rev < 0 {
             return Err(Invalid("baseRev is negative".into()));
         }
-        if !seen.insert((c.row.source(), c.row.remote_id())) {
-            return Err(Invalid(format!("{}:{} is listed twice", c.row.source(), c.row.remote_id())));
+        if seen.contains(&key) {
+            return Err(Invalid(format!("{key} is listed twice")));
         }
+        seen.insert(key);
     }
     Ok(())
 }
@@ -561,6 +697,8 @@ mod tests {
             subscriptions: changes,
             watch_later: vec![],
             watch_state: vec![],
+            playlists: vec![],
+            playlist_items: vec![],
             session_fingerprints: BTreeMap::new(),
         }
     }
@@ -590,6 +728,52 @@ mod tests {
         assert!(a.same_content(&b));
         b.favorite = true;
         assert!(!a.same_content(&b));
+    }
+
+    #[test]
+    fn a_video_can_be_in_two_playlists_but_not_twice_in_one() {
+        let item = |list: &str| Change {
+            base_rev: 0,
+            row: PlaylistItem {
+                source: "yt".into(),
+                playlist_id: list.into(),
+                remote_id: "v1".into(),
+                title: "t".into(),
+                channel_id: "c".into(),
+                channel_name: "c".into(),
+                thumbnail_url: None,
+                duration_sec: None,
+                published_at: 1,
+                kind: "VIDEO".into(),
+                added_at: 1,
+                updated_at: 1,
+                deleted_at: None,
+                device_id: "d".into(),
+            },
+        };
+        let mut r = request(vec![]);
+        r.playlist_items = vec![item(FAVORITES), item("p1")];
+        assert!(r.validate().is_ok());
+        r.playlist_items.push(item("p1"));
+        assert_eq!(r.validate().unwrap_err().0, "yt:p1:v1 is listed twice");
+        r.playlist_items = vec![item("")];
+        assert!(r.validate().unwrap_err().0.contains("playlistId"));
+    }
+
+    #[test]
+    fn favorites_is_not_a_playlist_row_and_a_playlist_has_a_title() {
+        let list = |id: &str, title: &str| Playlist {
+            source: "yt".into(),
+            remote_id: id.into(),
+            title: title.into(),
+            added_at: 1,
+            updated_at: 1,
+            deleted_at: None,
+            device_id: "d".into(),
+        };
+        assert!(list("p1", "Cooking").validate().is_ok());
+        assert!(list(FAVORITES, "Mine").validate().is_err());
+        assert!(list("p1", " ").validate().is_err());
     }
 
     #[test]

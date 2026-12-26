@@ -5,12 +5,28 @@
 {% block content %}
 <header class="page-header">
   <div class="page-title">
-    <p class="eyebrow">Library</p>
+    <p class="eyebrow">{% if list.is_some() %}<a href="/playlists?service={{ service.key }}">Playlists</a>{% else %}Library{% endif %}</p>
     <h1>{{ heading }}</h1>
     <p class="lede">{{ lede }}</p>
   </div>
 </header>
 {% include "tabs.html" %}
+{% if let Some(l) = list %}{% if l.editable %}
+<details class="disclosure">
+  <summary>Rename or delete</summary>
+  <div class="field-row">
+    <form class="field-row" method="post" action="/playlists/rename">
+      <input type="hidden" name="source" value="{{ service.key }}"><input type="hidden" name="remote_id" value="{{ l.id }}">
+      <input name="title" required maxlength="100" autocomplete="off" value="{{ heading }}" aria-label="Name">
+      <button type="submit">Rename</button>
+    </form>
+    <form method="post" action="/playlists/delete" data-confirm="Delete this playlist on every device? The videos themselves are not affected.">
+      <input type="hidden" name="source" value="{{ service.key }}"><input type="hidden" name="remote_id" value="{{ l.id }}">
+      <button type="submit" class="quiet danger">Delete playlist</button>
+    </form>
+  </div>
+</details>
+{% endif %}{% endif %}
 {% if rows.is_empty() %}
 <div class="empty-state">
   {% call icons::icon(icon) %}{% endcall %}
@@ -35,7 +51,7 @@
           <span class="video-meta">{{ r.channel }}{% if !r.channel.is_empty() %} · {% endif %}{{ r.when }}</span>
         </div>
         <form method="post" action="/{{ page }}/remove" hx-post="/{{ page }}/remove" hx-target="closest li" hx-swap="outerHTML">
-          <input type="hidden" name="source" value="{{ r.source }}"><input type="hidden" name="remote_id" value="{{ r.remote_id }}">
+          <input type="hidden" name="source" value="{{ r.source }}"><input type="hidden" name="remote_id" value="{{ r.remote_id }}">{% if let Some(l) = list %}<input type="hidden" name="playlist_id" value="{{ l.id }}">{% endif %}
           <button type="submit" class="icon-button compact quiet" title="{{ remove_label }}">{% call icons::icon("close") %}{% endcall %}<span class="visually-hidden">{{ remove_label }}</span></button>
         </form>
       </div>

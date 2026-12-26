@@ -73,6 +73,37 @@ fn watch_state() -> WatchState {
     }
 }
 
+fn playlist() -> Playlist {
+    Playlist {
+        source: "yt".into(),
+        remote_id: "5a1f0c8e-7d2b-4c9e-8f3a-1b2c3d4e5f60".into(),
+        title: "Bike repair".into(),
+        added_at: 1_761_200_000_000,
+        updated_at: 1_761_240_000_000,
+        deleted_at: None,
+        device_id: "9a1b-phone".into(),
+    }
+}
+
+fn playlist_item() -> PlaylistItem {
+    PlaylistItem {
+        source: "yt".into(),
+        playlist_id: FAVORITES.into(),
+        remote_id: "dQw4w9WgXcQ".into(),
+        title: "A video".into(),
+        channel_id: "UCuAXFkgsw1L7xaCfnd5JJOw".into(),
+        channel_name: "A channel".into(),
+        thumbnail_url: Some("https://i.ytimg.com/vi/dQw4w9WgXcQ/hq720.jpg".into()),
+        duration_sec: Some(212),
+        published_at: 1_761_100_000_000,
+        kind: "VIDEO".into(),
+        added_at: 1_761_240_000_000,
+        updated_at: 1_761_240_000_000,
+        deleted_at: None,
+        device_id: "9a1b-phone".into(),
+    }
+}
+
 #[test]
 fn sync_request() {
     check(
@@ -84,6 +115,8 @@ fn sync_request() {
             subscriptions: vec![Change { base_rev: 12, row: subscription() }],
             watch_later: vec![Change { base_rev: 0, row: watch_later() }],
             watch_state: vec![Change { base_rev: 40, row: watch_state() }],
+            playlists: vec![Change { base_rev: 38, row: playlist() }],
+            playlist_items: vec![Change { base_rev: 0, row: playlist_item() }],
             session_fingerprints: BTreeMap::from([("fp".to_string(), fingerprint("old-session-value"))]),
         },
     );
@@ -95,13 +128,15 @@ fn sync_response() {
         "sync_response",
         &SyncResponse {
             protocol: PROTOCOL,
-            cursor: 45,
+            cursor: 47,
             more: false,
             reset: false,
             server_now: 1_761_230_005_120,
             subscriptions: vec![Synced { rev: 43, row: subscription() }],
             watch_later: vec![Synced { rev: 44, row: watch_later() }],
             watch_state: vec![Synced { rev: 45, row: watch_state() }],
+            playlists: vec![Synced { rev: 46, row: playlist() }],
+            playlist_items: vec![Synced { rev: 47, row: playlist_item() }],
             sessions: vec![
                 SessionInfo {
                     source: "fp".into(),

@@ -7,7 +7,7 @@ mod common;
 use axum::http::StatusCode;
 use common::{Browser, CHANNEL_ID, Db, now_ms};
 use slopstream_core::merge::DOUBT_MS;
-use slopstream_core::wire::{Change, PAGE, Subscription, WatchLater, WatchState};
+use slopstream_core::wire::{Change, FAVORITES, PAGE, Playlist, PlaylistItem, Subscription, WatchLater, WatchState};
 use slopstream_server::auth::Role;
 
 fn sub(id: &str, name: &str, updated_at: i64, device: &str) -> Subscription {
@@ -39,6 +39,37 @@ fn progress(id: &str, position_ms: i64, updated_at: i64) -> WatchState {
         updated_at,
         deleted_at: None,
         device_id: "tv".into(),
+    }
+}
+
+fn playlist(id: &str, title: &str, updated_at: i64) -> Playlist {
+    Playlist {
+        source: "yt".into(),
+        remote_id: id.into(),
+        title: title.into(),
+        added_at: updated_at,
+        updated_at,
+        deleted_at: None,
+        device_id: "phone".into(),
+    }
+}
+
+fn in_playlist(list: &str, id: &str, updated_at: i64) -> PlaylistItem {
+    PlaylistItem {
+        source: "yt".into(),
+        playlist_id: list.into(),
+        remote_id: id.into(),
+        title: format!("Video {id}"),
+        channel_id: "UC1".into(),
+        channel_name: "Channel".into(),
+        thumbnail_url: None,
+        duration_sec: Some(60),
+        published_at: 1,
+        kind: "VIDEO".into(),
+        added_at: updated_at,
+        updated_at,
+        deleted_at: None,
+        device_id: "phone".into(),
     }
 }
 
@@ -350,5 +381,75 @@ async fn a_device_ahead_of_a_restored_server_is_asked_to_resend() {
     let r = phone.sync(req).await;
     assert!(!r.reset);
     assert_eq!(r.subscriptions[0].row.name, "One");
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn playlists_sync_and_the_website_edits_them() {
+    let Some(db) = Db::new().await else { return };
+    let sam = db.person("sam@example.com", Role::Admin).await;
+    let kim = db.person("kim@example.com", Role::User).await;
+    let mut phone = db.device(sam, "phone").await;
+    let mut tv = db.device(sam, "tv").await;
+    let now = now_ms();
+
+    // The same video in two playlists: two rows. It comes back once per playlist.
+    let mut req = phone.request(now);
+    req.playlists = vec![Change { base_rev: 0, row: playlist("p1", "Bikes", now - 9_000) }];
+    req.playlist_items = [FAVORITES, "p1"]
+        .map(|l| Change { base_rev: 0, row: in_playlist(l, "v1", now - 9_000) })
+        .into_iter()
+        .chain([Change { base_rev: 0, row: in_playlist("p1", "v2", now - 8_000) }])
+        .collect();
+    let sent = phone.sync(req).await;
+    assert_eq!((sent.playlists.len(), sent.playlist_items.len()), (1, 3));
+    let got = tv.pull().await;
+    assert_eq!(got.playlists[0].row.title, "Bikes");
+    assert_eq!(got.playlist_items.len(), 3);
+    assert!(db.device(kim, "kim").await.pull().await.playlist_items.is_empty(), "people stay apart");
+
+    // Taking it out of one leaves the other alone.
+    let fav = sent.playlist_items.iter().find(|s| s.row.playlist_id == FAVORITES).unwrap();
+    let mut gone = fav.row.clone();
+    gone.updated_at = now;
+    gone.deleted_at = Some(now);
+    let mut req = phone.request(now);
+    req.playlist_items = vec![Change { base_rev: fav.rev, row: gone }];
+    phone.sync(req).await;
+    let got = tv.pull().await;
+    assert_eq!(got.playlist_items.len(), 1);
+    assert_eq!(got.playlist_items[0].row.playlist_id, FAVORITES);
+    assert!(got.playlist_items[0].row.deleted_at.is_some());
+
+    let mut web = Browser::logged_in(db.app(), "sam@example.com").await;
+    let index = web.get("/playlists?service=yt").await.body;
+    assert!(index.contains("Favorite videos") && index.contains("Bikes"), "{index}");
+    assert!(!web.get("/playlists?service=fp").await.body.contains("Bikes"), "services stay apart");
+    let page = web.get("/playlists/p1?service=yt").await.body;
+    let (v2, v1) = (page.find("Video v2").unwrap(), page.find("Video v1").unwrap());
+    assert!(v2 < v1, "added last, shown first");
+    assert!(!web.get("/playlists/favorites?service=yt").await.body.contains("Video v1"));
+    assert_eq!(web.get("/playlists/nope?service=yt").await.status, StatusCode::NOT_FOUND);
+
+    // Rename, remove a video, create, delete: each reaches the TV.
+    let key = [("source", "yt"), ("remote_id", "p1")];
+    let r = web.post("/playlists/rename", &[key[0], key[1], ("title", " Bike repair ")]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert_eq!(tv.pull().await.playlists[0].row.title, "Bike repair");
+    assert_eq!(
+        web.htmx_post("/playlists/rename", &[key[0], key[1], ("title", " ")]).await.status,
+        StatusCode::BAD_REQUEST
+    );
+    let r = web.htmx_post("/playlists/remove", &[key[0], ("remote_id", "v1"), ("playlist_id", "p1")]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let row = &tv.pull().await.playlist_items[0].row;
+    assert!(row.remote_id == "v1" && row.playlist_id == "p1" && row.deleted_at.is_some());
+    web.post("/playlists/create", &[("source", "yt"), ("title", "Cooking")]).await;
+    let made = tv.pull().await.playlists[0].row.clone();
+    assert_eq!((made.title.as_str(), made.device_id.as_str()), ("Cooking", "web"));
+    web.post("/playlists/delete", &key).await;
+    assert!(tv.pull().await.playlists[0].row.deleted_at.is_some());
+    assert!(!web.get("/playlists?service=yt").await.body.contains("Bike repair"));
+    assert_eq!(web.get("/playlists/p1?service=yt").await.status, StatusCode::NOT_FOUND, "a deleted playlist");
     db.drop().await;
 }

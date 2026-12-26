@@ -15,11 +15,11 @@ their devices.
 
 Run it at home and every person in the house gets:
 
-- subscriptions and favorites, Watch later, watch progress and history on every device;
+- subscriptions and favorites, Watch later, playlists, watch progress and history on every device;
 - their own Floatplane and Sauce+ sign-ins: sign in once on any device, and when a session
   expires, sign in again on any one of them;
 - a website that is their account's home: what their library holds and where they left off,
-  follow YouTube channels, tidy Watch later and history, and manage devices and sign-ins;
+  follow YouTube channels, tidy Watch later, playlists and history, and manage devices and sign-ins;
 - the video lists of everything anyone follows, fetched all day (YouTube once for the whole
   house, Floatplane and Sauce+ per person), so devices open to a fresh grid; open apps hear
   about changes within seconds;

@@ -110,7 +110,7 @@ async fn every_page_renders_under_the_csp() {
     let mut pages = vec!["/".to_string(), "/login".into(), "/settings".into(), "/devices".into(), "/pair".into()];
     pages.extend(["/admin/users".into(), "/services".into()]);
     for svc in ["yt", "fp", "sp"] {
-        for p in ["/subscriptions", "/watch-later", "/history"] {
+        for p in ["/subscriptions", "/watch-later", "/history", "/playlists", "/playlists/favorites"] {
             pages.push(format!("{p}?service={svc}"));
         }
     }

@@ -2,8 +2,8 @@
 
 The optional server for Slopstream (`/workspace/slopstream`, the Android app
 for phones and TVs). It gives each person in a household one library across
-their devices: subscriptions (with favorites), Watch later, watch progress and
-history, plus their own Floatplane and Sauce+ sessions, signed in once and
+their devices: subscriptions (with favorites), Watch later, playlists, watch
+progress and history, plus their own Floatplane and Sauce+ sessions, signed in once and
 used by every device of theirs. Since 0.2.0 it also fetches the video lists
 all day, so devices find them ready. The website manages that state; nothing
 plays on it. The app works fully without a server.
@@ -278,6 +278,23 @@ Services and a registered web receiver that cannot run the app's player):
   from before players) becomes a player. Any change to who is a player, a
   name, sharing or a revoke wakes the owner's devices, everyone's when shared
   (`remote::players_changed`), so Play on buttons follow within seconds.
+
+### Playlists (0.7.0, 2026-12-26; app decision 39)
+
+- Two more synced kinds, `playlists` and `playlistItems` (migration 0007), under
+  the same merge rule, rev and tombstones. An item's key is the playlist plus
+  the video (`wire::RowKey`), and it carries the video's display fields, as
+  `watch_later` does.
+- **Favorite videos** is the fixed id `favorites` (`wire::FAVORITES`): items
+  only. A `playlist` row with that id is refused, so nobody can rename or
+  delete it.
+- PROTOCOL stays 1: both lists are optional in a request, and always written
+  in an answer, even empty. **Never omit them**: their presence is how an app
+  knows this server keeps playlists, and only then sends its own.
+- Deleting a playlist tombstones its row only; its items stay and show nowhere.
+- **Website** (`/playlists`): the playlists of one service, make, rename and
+  delete them, take videos out. Adding videos is the app's job. The heart is
+  for videos, the star for channels, as in the app.
 
 ## Invariants
 

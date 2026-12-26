@@ -181,6 +181,8 @@ impl Device {
             subscriptions: vec![],
             watch_later: vec![],
             watch_state: vec![],
+            playlists: vec![],
+            playlist_items: vec![],
             session_fingerprints: self.fingerprints.clone(),
         }
     }
@@ -203,6 +205,8 @@ impl Device {
             all.subscriptions.extend(next.subscriptions);
             all.watch_later.extend(next.watch_later);
             all.watch_state.extend(next.watch_state);
+            all.playlists.extend(next.playlists);
+            all.playlist_items.extend(next.playlist_items);
             all.sessions = next.sessions;
             all.more = next.more;
             all.cursor = next.cursor;

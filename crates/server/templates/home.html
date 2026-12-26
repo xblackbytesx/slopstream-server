@@ -12,6 +12,7 @@
 <div class="stats">
   <a class="stat" href="/subscriptions"><span class="stat-label">{% call icons::icon("channels") %}{% endcall %}Channels</span><strong>{{ counts.channels }}</strong><span class="hint">{{ counts.favorites }} starred</span></a>
   <a class="stat" href="/watch-later"><span class="stat-label">{% call icons::icon("later") %}{% endcall %}Watch later</span><strong>{{ counts.later }}</strong><span class="hint">saved for later</span></a>
+  <a class="stat" href="/playlists"><span class="stat-label">{% call icons::icon("playlist") %}{% endcall %}Playlists</span><strong>{{ counts.playlists }}</strong><span class="hint">{{ counts.favorite_videos }} favorite videos</span></a>
   <a class="stat" href="/history"><span class="stat-label">{% call icons::icon("history") %}{% endcall %}In progress</span><strong>{{ counts.started }}</strong><span class="hint">{{ counts.watched }} watched</span></a>
   <a class="stat" href="/devices"><span class="stat-label">{% call icons::icon("devices") %}{% endcall %}Devices</span><strong>{{ devices.len() }}</strong><span class="hint">{{ open }} open now</span></a>
 </div>

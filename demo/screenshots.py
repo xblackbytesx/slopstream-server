@@ -136,7 +136,24 @@ def seed(page) -> None:
             **item(c, v), "baseRev": 0, "positionMs": d if watched else d * (2 + i) // 12, "durationMs": d,
             "watched": watched, "updatedAt": now - (i + 1) * 7_200_000, "deletedAt": None, "deviceId": "demo-pixel",
         })
-    sync(phone, {"protocol": 1, "cursor": 0, "clientNow": now, "subscriptions": subscriptions,
+    playlists, playlist_items = [], []
+    for n, (key, title, picks) in enumerate([
+        ("favorites", None, videos[1:18:3]),
+        ("3f0c6a52-0c1e-4a57-9a52-6f1f0d3b7c01", "Build this weekend", videos[2:12:2]),
+        ("3f0c6a52-0c1e-4a57-9a52-6f1f0d3b7c02", "Watch with the kids", videos[3:24:7]),
+    ]):
+        if title:
+            at = now - (n + 1) * 86_400_000
+            playlists.append({"baseRev": 0, "source": "yt", "remoteId": key, "title": title, "addedAt": at,
+                              "updatedAt": at, "deletedAt": None, "deviceId": "demo-pixel"})
+        for i, (c, v) in enumerate(picks):
+            at = now - (i + 1) * 4_000_000 - n * 1000
+            playlist_items.append({
+                **item(c, v), "baseRev": 0, "playlistId": key, "durationSec": v["durationSec"],
+                "publishedAt": _ms(v["published"]) + shift, "addedAt": at, "updatedAt": at, "deletedAt": None,
+                "deviceId": "demo-pixel",
+            })
+    sync(phone, {"protocol": 1, "playlists": playlists, "playlistItems": playlist_items, "cursor": 0, "clientNow": now, "subscriptions": subscriptions,
                  "watchLater": later, "watchState": history, "sessionFingerprints": {}})
 
 
@@ -148,6 +165,7 @@ def _ms(iso: str) -> int:
 def shots(page) -> None:
     SHOTS.mkdir(parents=True, exist_ok=True)
     for name, path in [("home", "/"), ("subscriptions", "/subscriptions"), ("watch-later", "/watch-later"),
+                       ("playlists", "/playlists"),
                        ("history", "/history"), ("devices", "/devices"), ("services", "/services")]:
         shoot(page, path, f"web-{name}.png")
 

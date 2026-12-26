@@ -1,15 +1,15 @@
-//! Subscriptions, Watch later and History, one service at a time. Every
+//! Subscriptions, Watch later, Playlists and History, one service at a time. Every
 //! change here is a write with a new rev, so the person's devices pick it up
 //! on their next sync.
 
 use askama::Template;
 use axum::Form;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use slopstream_core::services::{self, Service};
-use slopstream_core::wire::{Subscription, WatchLater, WatchState};
+use slopstream_core::wire::{FAVORITES, Playlist, PlaylistItem, RowKey, Subscription, WatchLater, WatchState};
 
 use super::session::WebUser;
 use super::{Nav, Tab, html, is_htmx, service, tabs};
@@ -36,6 +36,9 @@ pub struct KeyForm {
 impl KeyForm {
     fn service(&self) -> Result<&'static Service, ApiError> {
         services::by_key(&self.source).ok_or(ApiError::NotFound)
+    }
+    fn key(&self) -> RowKey {
+        RowKey::new(&self.source, &self.remote_id)
     }
 }
 
@@ -144,9 +147,7 @@ pub async fn follow(State(st): State<AppState>, user: WebUser, Form(f): Form<Fol
 
 pub async fn favorite(State(st): State<AppState>, user: WebUser, headers: HeaderMap, Form(f): Form<KeyForm>) -> Page {
     let svc = f.service()?;
-    let row =
-        library::edit::<Subscription>(&st.pool, user.id, &f.source, &f.remote_id, |r, _| r.favorite = !r.favorite)
-            .await?;
+    let row = library::edit::<Subscription>(&st.pool, user.id, &f.key(), |r, _| r.favorite = !r.favorite).await?;
     st.changes.bump(user.id);
     if is_htmx(&headers) {
         let status = feeds::status_of(&st.pool, user.id, svc.key).await?;
@@ -169,8 +170,7 @@ pub async fn unfollow(State(st): State<AppState>, user: WebUser, headers: Header
         ))
         .into());
     }
-    library::edit::<Subscription>(&st.pool, user.id, &f.source, &f.remote_id, |r, now| r.deleted_at = Some(now))
-        .await?;
+    library::edit::<Subscription>(&st.pool, user.id, &f.key(), |r, now| r.deleted_at = Some(now)).await?;
     st.changes.bump(user.id);
     gone(&headers, "/subscriptions", svc)
 }
@@ -216,6 +216,12 @@ pub struct VideoRow {
     pub watched: bool,
 }
 
+pub struct ListHead {
+    pub id: String,
+    /// Favorite videos has no name to change and cannot be deleted.
+    pub editable: bool,
+}
+
 #[derive(Template)]
 #[template(path = "videos.html")]
 struct VideosPage {
@@ -226,12 +232,14 @@ struct VideosPage {
     page: &'static str,
     /// The page's own path, for the service tabs.
     base: &'static str,
-    heading: &'static str,
+    heading: String,
     lede: &'static str,
     /// The empty state's icon (icons.html).
     icon: &'static str,
     empty: &'static str,
     remove_label: &'static str,
+    /// A playlist's page: which one.
+    list: Option<ListHead>,
     rows: Vec<VideoRow>,
 }
 
@@ -257,11 +265,12 @@ pub async fn watch_later(State(st): State<AppState>, user: WebUser, Query(q): Qu
         service: svc,
         page: "watch-later",
         base: "/watch-later",
-        heading: "Watch later",
+        heading: "Watch later".into(),
         lede: "Saved on any device, waiting on all of them. Clear out what you no longer want to see.",
         icon: "later",
         empty: "Nothing saved for later. Long-press a video in the app to add it.",
         remove_label: "Remove",
+        list: None,
         rows,
     })
 }
@@ -288,11 +297,12 @@ pub async fn history(State(st): State<AppState>, user: WebUser, Query(q): Query<
         service: svc,
         page: "history",
         base: "/history",
-        heading: "History",
+        heading: "History".into(),
         lede: "What you watched and how far you got, newest first. Forget one and every device shows it unwatched.",
         icon: "history",
         empty: "Nothing watched yet on a synced device.",
         remove_label: "Forget",
+        list: None,
         rows,
     })
 }
@@ -304,7 +314,7 @@ pub async fn remove_later(
     Form(f): Form<KeyForm>,
 ) -> Page {
     let svc = f.service()?;
-    library::edit::<WatchLater>(&st.pool, user.id, &f.source, &f.remote_id, |r, now| r.deleted_at = Some(now)).await?;
+    library::edit::<WatchLater>(&st.pool, user.id, &f.key(), |r, now| r.deleted_at = Some(now)).await?;
     st.changes.bump(user.id);
     gone(&headers, "/watch-later", svc)
 }
@@ -317,7 +327,158 @@ pub async fn remove_history(
     Form(f): Form<KeyForm>,
 ) -> Page {
     let svc = f.service()?;
-    library::edit::<WatchState>(&st.pool, user.id, &f.source, &f.remote_id, |r, now| r.deleted_at = Some(now)).await?;
+    library::edit::<WatchState>(&st.pool, user.id, &f.key(), |r, now| r.deleted_at = Some(now)).await?;
     st.changes.bump(user.id);
     gone(&headers, "/history", svc)
+}
+
+/// How the app names the built-in playlist too.
+const FAVORITES_TITLE: &str = "Favorite videos";
+
+pub struct ListCard {
+    pub id: String,
+    pub title: String,
+    pub favorites: bool,
+    pub videos: i64,
+    pub thumbnail_url: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "playlists.html")]
+struct PlaylistsPage {
+    nav: Nav,
+    tabs: Vec<Tab>,
+    service: &'static Service,
+    base: &'static str,
+    lists: Vec<ListCard>,
+}
+
+/// Favorite videos first, then the person's own by name.
+pub async fn playlists(State(st): State<AppState>, user: WebUser, Query(q): Query<ServiceQuery>) -> Page {
+    let svc = service(q.service.as_deref());
+    let mut held = library::playlist_summaries(&st.pool, user.id, svc.key).await?;
+    let own = library::list::<Playlist>(&st.pool, user.id, svc.key, "lower(title), remote_id").await?;
+    let lists = std::iter::once((FAVORITES.to_string(), FAVORITES_TITLE.to_string()))
+        .chain(own.into_iter().map(|p| (p.remote_id, p.title)))
+        .map(|(id, title)| {
+            let s = held.remove(&id);
+            ListCard {
+                favorites: id == FAVORITES,
+                videos: s.as_ref().map_or(0, |s| s.videos),
+                thumbnail_url: s.and_then(|s| s.thumbnail_url),
+                id,
+                title,
+            }
+        })
+        .collect();
+    html(PlaylistsPage { nav: Nav::new(&user, "playlists"), tabs: tabs(svc), service: svc, base: "/playlists", lists })
+}
+
+pub async fn playlist(
+    State(st): State<AppState>,
+    user: WebUser,
+    Path(id): Path<String>,
+    Query(q): Query<ServiceQuery>,
+) -> Page {
+    let svc = service(q.service.as_deref());
+    let heading = if id == FAVORITES {
+        FAVORITES_TITLE.to_string()
+    } else {
+        library::playlist(&st.pool, user.id, svc.key, &id).await?.ok_or(ApiError::NotFound)?.title
+    };
+    let rows = library::playlist_items(&st.pool, user.id, svc.key, &id).await?;
+    let rows = rows
+        .into_iter()
+        .map(|r| VideoRow {
+            when: ago_ms(r.published_at),
+            source: r.source,
+            remote_id: r.remote_id,
+            title: r.title,
+            channel: r.channel_name,
+            thumbnail_url: r.thumbnail_url,
+            progress: None,
+            watched: false,
+        })
+        .collect();
+    html(VideosPage {
+        nav: Nav::new(&user, "playlists"),
+        tabs: tabs(svc),
+        service: svc,
+        page: "playlists",
+        base: "/playlists",
+        heading,
+        lede: "Added last, shown first. Removing a video here removes it from this playlist on every device.",
+        icon: if id == FAVORITES { "heart" } else { "playlist" },
+        empty: "No videos yet. Long-press a video in the app and choose Save to playlist.",
+        remove_label: "Remove from playlist",
+        list: Some(ListHead { editable: id != FAVORITES, id }),
+        rows,
+    })
+}
+
+#[derive(Deserialize)]
+pub struct NewPlaylistForm {
+    source: String,
+    title: String,
+}
+
+/// As the app limits it.
+const MAX_TITLE: usize = 100;
+
+fn playlist_title(title: &str) -> Result<&str, ApiError> {
+    match title.trim() {
+        "" => Err(ApiError::bad("Give the playlist a name")),
+        t if t.chars().count() > MAX_TITLE => Err(ApiError::bad(format!("At most {MAX_TITLE} characters"))),
+        t => Ok(t),
+    }
+}
+
+pub async fn create_playlist(State(st): State<AppState>, user: WebUser, Form(f): Form<NewPlaylistForm>) -> Page {
+    let svc = services::by_key(&f.source).ok_or(ApiError::NotFound)?;
+    library::create_playlist(&st.pool, user.id, svc.key, playlist_title(&f.title)?).await?;
+    st.changes.bump(user.id);
+    Ok(Redirect::to(&format!("/playlists?service={}", svc.key)).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct RenameForm {
+    #[serde(flatten)]
+    key: KeyForm,
+    title: String,
+}
+
+pub async fn rename_playlist(State(st): State<AppState>, user: WebUser, Form(f): Form<RenameForm>) -> Page {
+    let svc = f.key.service()?;
+    let title = playlist_title(&f.title)?;
+    let row = library::edit::<Playlist>(&st.pool, user.id, &f.key.key(), |r, _| r.title = title.to_string()).await?;
+    st.changes.bump(user.id);
+    Ok(Redirect::to(&format!("/playlists/{}?service={}", row.remote_id, svc.key)).into_response())
+}
+
+/// Its videos keep their rows: they show nowhere without the playlist.
+pub async fn delete_playlist(State(st): State<AppState>, user: WebUser, Form(f): Form<KeyForm>) -> Page {
+    let svc = f.service()?;
+    library::edit::<Playlist>(&st.pool, user.id, &f.key(), |r, now| r.deleted_at = Some(now)).await?;
+    st.changes.bump(user.id);
+    Ok(Redirect::to(&format!("/playlists?service={}", svc.key)).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct PlaylistItemForm {
+    #[serde(flatten)]
+    key: KeyForm,
+    playlist_id: String,
+}
+
+pub async fn remove_from_playlist(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Form(f): Form<PlaylistItemForm>,
+) -> Page {
+    let svc = f.key.service()?;
+    let key = RowKey::item(&f.key.source, &f.playlist_id, &f.key.remote_id);
+    library::edit::<PlaylistItem>(&st.pool, user.id, &key, |r, now| r.deleted_at = Some(now)).await?;
+    st.changes.bump(user.id);
+    gone(&headers, "/playlists", svc)
 }

@@ -52,6 +52,37 @@
       "deviceId": "3f6c1d2e-shield"
     }
   ],
+  "playlists": [
+    {
+      "baseRev": 38,
+      "source": "yt",
+      "remoteId": "5a1f0c8e-7d2b-4c9e-8f3a-1b2c3d4e5f60",
+      "title": "Bike repair",
+      "addedAt": 1761200000000,
+      "updatedAt": 1761240000000,
+      "deletedAt": null,
+      "deviceId": "9a1b-phone"
+    }
+  ],
+  "playlistItems": [
+    {
+      "baseRev": 0,
+      "source": "yt",
+      "playlistId": "favorites",
+      "remoteId": "dQw4w9WgXcQ",
+      "title": "A video",
+      "channelId": "UCuAXFkgsw1L7xaCfnd5JJOw",
+      "channelName": "A channel",
+      "thumbnailUrl": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hq720.jpg",
+      "durationSec": 212,
+      "publishedAt": 1761100000000,
+      "kind": "VIDEO",
+      "addedAt": 1761240000000,
+      "updatedAt": 1761240000000,
+      "deletedAt": null,
+      "deviceId": "9a1b-phone"
+    }
+  ],
   "sessionFingerprints": {
     "fp": "ae7b50a104a2609c49c4803e9af519893153a1d283426bbd58ba3c563aab2f55"
   }
